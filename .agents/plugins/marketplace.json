@@ -1,0 +1,20 @@
+{
+  "name": "agent-tribunal",
+  "interface": {
+    "displayName": "Agent Tribunal"
+  },
+  "plugins": [
+    {
+      "name": "agent-tribunal",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    }
+  ]
+}
