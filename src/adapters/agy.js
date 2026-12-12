@@ -9,7 +9,11 @@ export const defaultBin = 'agy';
 export const binEnv = 'TRIBUNAL_AGY_BIN';
 export const needsSnapshot = true;
 
-export const READ_ONLY_SETTINGS = { permissions: { deny: ['write_file(*)', 'write_file(/)'] } };
+// Headless agy cannot ask for a permission, so anything not allowed outright is silently denied. In the dry
+// run an untrusted snapshot folder once had read_file denied, so reads are allowed explicitly.
+export const READ_ONLY_SETTINGS = {
+  permissions: { allow: ['read_file(*)', 'read_file(/)'], deny: ['write_file(*)', 'write_file(/)'] },
+};
 
 export function buildInvocation({ prompt, access, model, extraArgs = [], runDir, callId = 'call', timeoutMs }) {
   const promptFile = join(runDir, `${callId}.prompt.md`);
@@ -35,7 +39,15 @@ export function parseResult({ code, stdout, stderr }) {
   if (data.status !== 'SUCCESS' || code !== 0) {
     return { ok: false, error: `agy: ${data.status || 'error'} (exit ${code}): ${tail(data.error || stderr)}` };
   }
-  return { ok: true, text: String(data.response ?? ''), usage: { conversationId: data.conversation_id, ...data.usage } };
+  const text = String(data.response ?? '');
+  const denied = (data.denied_actions || []).map((d) => d.action).filter(Boolean);
+  if (!text.trim()) {
+    const why = denied.length
+      ? `headless mode auto-denied ${[...new Set(denied)].join(', ')}, and no answer was produced`
+      : 'empty answer';
+    return { ok: false, error: `agy: ${why}: ${tail(stderr)}` };
+  }
+  return { ok: true, text, usage: { conversationId: data.conversation_id, denied, ...data.usage } };
 }
 
 const tail = (s) => String(s).trim().slice(-500);

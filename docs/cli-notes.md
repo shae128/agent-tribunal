@@ -52,3 +52,12 @@ into every call. `--bare` avoids that but only works with an API key, so it is o
 Conclusion for `agy` in read-only roles: deny `write_file` (keeps the honest path clean), keep the shell for
 reading, and run it in a **disposable snapshot worktree** so a stray shell write cannot touch the user's
 checkout. The core checks the snapshot for changes afterwards and reports them.
+
+## Seen in the end-to-end dry run
+
+- `agy` as reviewer, first attempt of both rounds: `status: SUCCESS` with an empty `response` and
+  `denied_actions: [read_file]` (stderr: a tool needed a permission headless mode cannot prompt for). The retry
+  worked both times. It could not be reproduced in isolation, and agy's log does not name the denied path. Since
+  then the read-only settings also `allow` `read_file(*)` and `read_file(/)`, and the adapter treats an empty
+  answer (with or without denials) as a failed call, so the retry note names the cause.
+- agy updated itself from 1.5.24 to 1.5.30 during the session; nothing in the adapter had to change.

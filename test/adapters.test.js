@@ -59,6 +59,13 @@ test('agy: SUCCESS vs ERROR', () => {
   assert.equal(agy.parseResult({ code: 1, stdout: '{"status":"ERROR","error":"quota"}' }).ok, false);
 });
 
+test('agy: an empty answer with denied actions is a failure that names the denial', () => {
+  const r = agy.parseResult({ code: 0, stdout: '{"status":"SUCCESS","response":"","denied_actions":[{"action":"read_file"}]}', stderr: '' });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /auto-denied read_file/);
+  assert.equal(agy.READ_ONLY_SETTINGS.permissions.allow.includes('read_file(*)'), true);
+});
+
 for (const name of ['claude', 'codex', 'agy']) {
   test(`runAgent end to end through the fake ${name} binary`, async () => {
     const dir = tmp();
