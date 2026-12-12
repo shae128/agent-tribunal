@@ -87,9 +87,9 @@ in its own session (`--planner self`), and `tribunal` runs the reviewer and the 
 
 | Agent | Install |
 |---|---|
-| Claude Code | `/plugin marketplace add <owner>/agent-tribunal`, then `/plugin install agent-tribunal` |
-| Codex | `codex plugin marketplace add <owner>/agent-tribunal`, then `codex plugin add agent-tribunal` |
-| Antigravity | clone the repo, then `agy plugin install ./agent-tribunal/plugins/agy` |
+| Claude Code | `/plugin install agent-tribunal --marketplace shae128/agent-tribunal` (or `/plugin marketplace add shae128/agent-tribunal`, then `/plugin install agent-tribunal`) |
+| Codex | `codex plugin marketplace add shae128/agent-tribunal`, then `codex plugin add agent-tribunal` |
+| Antigravity | `git clone https://github.com/shae128/agent-tribunal`, then `agy plugin install ./agent-tribunal/plugins/agy` |
 
 Then ask, for example: *"Plan the billing retries feature with tribunal; have codex review it."*
 

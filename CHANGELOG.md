@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release.
+
+- `tribunal` CLI: init, run, status, answer, doctor. Plan → review → revise loop with an on-demand arbiter for
+  disputes, the round cap and (optionally) confirming "go".
+- Adapters for Claude Code (`claude -p`), Codex (`codex exec`) and Antigravity CLI (`agy -p`), all read-only
+  for reviewer and arbiter; agy runs in a disposable git worktree.
+- `self` planner: the agent that runs `tribunal` writes the plan in its own session.
+- Structure checks with one retry; owner questions with recommended answers; a commit per step, never a push.
+- Shared skill with plugin wrappers for Claude Code, Codex and Antigravity.
+- Tested end to end with each agent in more than one role (see docs/cli-notes.md).

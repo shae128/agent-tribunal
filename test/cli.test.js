@@ -79,3 +79,12 @@ test('plugin copies of the skill are in sync with skill/SKILL.md', () => {
   const r = spawnSync(process.execPath, [join(HERE, '..', 'scripts', 'sync-plugins.js'), '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr + ' (run: node scripts/sync-plugins.js)');
 });
+
+test('package and plugin manifests carry the same version', () => {
+  const j = (p) => JSON.parse(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
+  const v = j('package.json').version;
+  assert.equal(j('.claude-plugin/marketplace.json').metadata.version, v);
+  for (const p of ['plugins/claude/.claude-plugin/plugin.json', 'plugins/codex/.codex-plugin/plugin.json', 'plugins/agy/plugin.json']) {
+    assert.equal(j(p).version, v, p);
+  }
+});

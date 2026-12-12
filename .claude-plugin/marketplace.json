@@ -1,7 +1,18 @@
 {
   "name": "agent-tribunal",
-  "owner": { "name": "agent-tribunal contributors" },
+  "owner": {
+    "name": "agent-tribunal contributors",
+    "url": "https://github.com/shae128/agent-tribunal"
+  },
   "plugins": [
-    { "name": "agent-tribunal", "source": "./plugins/claude", "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context." }
-  ]
+    {
+      "name": "agent-tribunal",
+      "source": "./plugins/claude",
+      "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context."
+    }
+  ],
+  "metadata": {
+    "description": "Cross-agent plan review: one agent plans, another reviews, a third arbitrates.",
+    "version": "0.1.0"
+  }
 }

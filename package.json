@@ -3,11 +3,41 @@
   "version": "0.1.0",
   "description": "Plan, review and revise across different AI coding agents (Claude Code, Codex, Antigravity CLI), each in its own role and context.",
   "type": "module",
-  "bin": { "tribunal": "bin/tribunal.js" },
-  "files": ["bin", "src", "templates", "skill", "plugins", "README.md", "LICENSE"],
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test test/",
-    "sync-plugins": "node scripts/sync-plugins.js" },
-  "keywords": ["claude-code", "codex", "antigravity", "agents", "code-review", "planning"],
-  "license": "MIT"
+  "bin": {
+    "tribunal": "bin/tribunal.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates",
+    "skill",
+    "plugins",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "sync-plugins": "node scripts/sync-plugins.js"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "antigravity",
+    "agents",
+    "code-review",
+    "planning"
+  ],
+  "license": "MIT",
+  "author": "agent-tribunal contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shae128/agent-tribunal.git"
+  },
+  "homepage": "https://github.com/shae128/agent-tribunal#readme",
+  "bugs": {
+    "url": "https://github.com/shae128/agent-tribunal/issues"
+  }
 }

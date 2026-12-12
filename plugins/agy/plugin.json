@@ -2,5 +2,11 @@
   "name": "agent-tribunal",
   "version": "0.1.0",
   "displayName": "Agent Tribunal",
-  "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context."
+  "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context.",
+  "author": {
+    "name": "agent-tribunal contributors",
+    "url": "https://github.com/shae128/agent-tribunal"
+  },
+  "homepage": "https://github.com/shae128/agent-tribunal",
+  "repository": "https://github.com/shae128/agent-tribunal"
 }
