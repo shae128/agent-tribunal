@@ -44,9 +44,13 @@ Resolved in this order, later wins:
 }
 ```
 
-When `tribunal` runs in a terminal and no config sets the roles, it asks once (three prompts with the
-detected CLIs as choices) and offers to save the answer to `.tribunal.json`. The skill entry points ask the
-user through their own agent UI and pass flags.
+Defaults: planner `claude`, reviewer `agy`, arbiter `codex`. `tribunal doctor` says which are installed. The
+skill entry points ask the user in their own agent UI which roles to use and pass flags.
+
+A fourth agent value, `self`, means "the agent that called tribunal". Only the planner may be `self`: the loop
+then pauses at each planner turn (exit code 4) with the rendered prompt, the calling agent writes `plan.md`,
+`decisions.md` and `questions.md` in its own session, and the next `tribunal run` validates those files,
+commits them and goes on. This is how the skills keep the user talking to one agent.
 
 ## 3. Files per plan
 
@@ -173,15 +177,18 @@ Commands:
 ```
 tribunal init <topic> [--brief file]     create the folder and brief.md
 tribunal run <topic> [role flags]        the whole loop, every role headless
-tribunal step <topic> <review|revise|arbitrate>   one step (used by the skill)
 tribunal status <topic>                  round, verdict, counts, open questions
 tribunal answer <topic> <Qid> "<text>"   record an owner answer
 tribunal doctor                          which CLIs are installed and logged in
 ```
 
-**Two ways to drive it.** `tribunal run` is fully headless. Inside an agent, the skill lets that agent play
-its own role (usually planner) in its own session and call `tribunal step <topic> review` /
-`arbitrate` for the others, so the user keeps talking to one agent. Both write the same files.
+**Two ways to drive it.** `tribunal run` with three CLI roles is fully headless. Inside an agent, the skill
+runs `tribunal run --planner self`: the agent plans and revises in its own session, `tribunal` runs reviewer
+and arbiter headless in between. Both write the same files. The state in `tribunal.json` records the next
+step, so `run` is resumable after a pause, a failure or Ctrl-C.
+
+Exit codes: 0 approved, 1 usage error, 2 failed (bad output twice, CLI error, timeout), 3 paused for an owner
+question, 4 paused for a `self` planner turn, 5 ended without approval (arbiter `no-go` at the cap).
 
 ## 9. Not in v1
 

@@ -1,0 +1,12 @@
+{
+  "name": "agent-tribunal",
+  "version": "0.1.0",
+  "description": "Plan, review and revise across different AI coding agents (Claude Code, Codex, Antigravity CLI), each in its own role and context.",
+  "type": "module",
+  "bin": { "tribunal": "bin/tribunal.js" },
+  "files": ["bin", "src", "templates", "skill", "plugins", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/" },
+  "keywords": ["claude-code", "codex", "antigravity", "agents", "code-review", "planning"],
+  "license": "MIT"
+}
