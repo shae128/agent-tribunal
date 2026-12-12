@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="agent-tribunal: one agent plans, another reviews, a third arbitrates">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.04"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="360" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="360" rx="24" fill="url(#grid)"/>
+
+  <!-- scales -->
+  <g transform="translate(150 70)" fill="none" stroke="url(#gold)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M90 20v190M45 210h90M20 55h140"/>
+    <path d="M20 55l-26 62a26 18 0 0 0 52 0z"/>
+    <path d="M160 55l-26 62a26 18 0 0 0 52 0z"/>
+    <circle cx="90" cy="20" r="9" fill="url(#gold)"/>
+  </g>
+
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="420" y="150" fill="#f8fafc" font-size="68" font-weight="800" letter-spacing="-1">agent-tribunal</text>
+    <text x="422" y="198" fill="#cbd5e1" font-size="26">One agent plans. Another reviews. A third arbitrates.</text>
+
+    <g font-size="20" font-weight="600">
+      <rect x="422" y="236" width="196" height="46" rx="23" fill="#d97706" fill-opacity="0.18" stroke="#f59e0b" stroke-opacity="0.6"/>
+      <text x="520" y="266" fill="#fde68a" text-anchor="middle">Claude Code</text>
+      <rect x="634" y="236" width="140" height="46" rx="23" fill="#10b981" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.6"/>
+      <text x="704" y="266" fill="#a7f3d0" text-anchor="middle">Codex</text>
+      <rect x="790" y="236" width="196" height="46" rx="23" fill="#6366f1" fill-opacity="0.2" stroke="#818cf8" stroke-opacity="0.7"/>
+      <text x="888" y="266" fill="#c7d2fe" text-anchor="middle">Antigravity</text>
+    </g>
+  </g>
+</svg>

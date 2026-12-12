@@ -11,4 +11,4 @@ First release.
 - `self` planner: the agent that runs `tribunal` writes the plan in its own session.
 - Structure checks with one retry; owner questions with recommended answers; a commit per step, never a push.
 - Shared skill with plugin wrappers for Claude Code, Codex and Antigravity.
-- Tested end to end with each agent in more than one role (see docs/cli-notes.md).
+- Tested end to end: Claude Code as planner, Codex and Antigravity as reviewer and arbiter (see docs/cli-notes.md).
