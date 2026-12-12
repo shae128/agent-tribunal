@@ -1,6 +1,6 @@
 # agent-tribunal: design
 
-Status: draft for review. Background: [origin.md](origin.md). CLI facts: [cli-notes.md](cli-notes.md).
+Status: implemented in v0.1 (this document is kept in step with the code). Background: [origin.md](origin.md). CLI facts: [cli-notes.md](cli-notes.md).
 
 ## 1. What it does
 
@@ -63,8 +63,8 @@ Everything for one plan lives in `<plansDir>/<topic>/`:
 | `review-N.md` | reviewer (through the core) | review of plan revision N, fixed structure (section 6) |
 | `decisions.md` | planner, arbiter (through the core) | append-only: per review, each finding → accepted / rejected / partly, evidence, where addressed; arbiter rulings |
 | `questions.md` | planner (through the core), human | owner questions: id, question, recommended answer, must be answered before step X, status, answer |
-| `tribunal.json` | core | state: roles, round, status, commit per revision, review counts |
-| `.runs/` | core | per call: prompt, raw output, stderr, timing (git-ignored) |
+| `tribunal.json` | core | local run state: roles, round, next step, commit per revision, review counts (git-ignored: it records the sha of commits made after it) |
+| `.runs/` | core | per call: prompt, argv, raw output, stderr, answer; plan diffs (git-ignored) |
 
 The findings map moves out of `plan.md` into `decisions.md`, so the plan the developer gets stays clean.
 
