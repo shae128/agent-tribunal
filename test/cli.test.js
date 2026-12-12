@@ -74,3 +74,8 @@ test('cli: usage errors exit 1; bad agent name rejected', () => {
   assert.match(bad.stderr, /reviewer: "gemini" is not one of claude, codex, agy/);
   assert.equal(cli(['init', 'demo'], { cwd: repo, fake }).status, 1, 'topic exists');
 });
+
+test('plugin copies of the skill are in sync with skill/SKILL.md', () => {
+  const r = spawnSync(process.execPath, [join(HERE, '..', 'scripts', 'sync-plugins.js'), '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr + ' (run: node scripts/sync-plugins.js)');
+});

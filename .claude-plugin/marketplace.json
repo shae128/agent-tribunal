@@ -1,0 +1,7 @@
+{
+  "name": "agent-tribunal",
+  "owner": { "name": "agent-tribunal contributors" },
+  "plugins": [
+    { "name": "agent-tribunal", "source": "./plugins/claude", "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context." }
+  ]
+}

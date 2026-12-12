@@ -6,7 +6,8 @@
   "bin": { "tribunal": "bin/tribunal.js" },
   "files": ["bin", "src", "templates", "skill", "plugins", "README.md", "LICENSE"],
   "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test test/" },
+  "scripts": { "test": "node --test test/",
+    "sync-plugins": "node scripts/sync-plugins.js" },
   "keywords": ["claude-code", "codex", "antigravity", "agents", "code-review", "planning"],
   "license": "MIT"
 }

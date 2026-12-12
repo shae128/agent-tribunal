@@ -1,0 +1,14 @@
+{
+  "name": "agent-tribunal",
+  "version": "0.1.0",
+  "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context.",
+  "license": "MIT",
+  "keywords": ["planning", "code-review", "claude", "antigravity", "multi-agent"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Agent Tribunal",
+    "shortDescription": "Cross-agent plan review",
+    "longDescription": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context.",
+    "category": "Coding"
+  }
+}
