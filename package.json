@@ -19,7 +19,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "sync-plugins": "node scripts/sync-plugins.js"
   },
   "keywords": [
