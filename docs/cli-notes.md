@@ -1,0 +1,54 @@
+# Headless CLI notes (checked 2026-12-12, macOS)
+
+Versions: Claude Code 2.1.332, codex-cli 0.177.3, Antigravity CLI (`agy`) 1.5.24, Node 26.
+
+Each was run on a tiny prompt in a scratch git repo ("read a.txt, reply with it uppercased"), then asked to
+write a file to test whether the read-only mode actually blocks writes.
+
+## Claude Code (`claude`)
+
+| Need | How | Checked |
+|---|---|---|
+| Headless | `claude -p` | yes |
+| Long prompt | stdin (`printf … \| claude -p`) | yes |
+| Output | `--output-format json` → one object, answer in `.result`, failure in `.is_error` | yes |
+| Read-only | `--permission-mode plan` plus `--tools "Read,Grep,Glob"` (no Bash, no Edit/Write) | yes |
+| Structured output | `--json-schema` | not used |
+| Timeout | none built in: the caller kills the process | — |
+| No session files | `--no-session-persistence` | yes |
+| Model | `--model` | — |
+
+Cost note: a trivial call cost about $0.60 because the user's CLAUDE.md, plugins and MCP servers are loaded
+into every call. `--bare` avoids that but only works with an API key, so it is opt-in (`extraArgs`).
+
+## Codex (`codex exec`)
+
+| Need | How | Checked |
+|---|---|---|
+| Headless | `codex exec` | yes |
+| Long prompt | stdin with `-` as the prompt | yes |
+| Output | `-o <file>` writes the last message to a file (clean); stdout also has it, stderr has the log | yes |
+| Read-only | `--sandbox read-only`: a shell write (`echo > d.txt`) was denied | yes |
+| Outside a repo | `--skip-git-repo-check` | yes |
+| No session files | `--ephemeral` | yes |
+| Structured output | `--output-schema <file>` | not used |
+| Timeout | none built in: the caller kills the process | — |
+| Model | `-m` | — |
+
+## Antigravity CLI (`agy`)
+
+| Need | How | Checked |
+|---|---|---|
+| Headless | `agy -p="<prompt>"` (the flag takes a value; `-p` followed by another flag is an error) | yes |
+| Long prompt | **no stdin**: `-p -` is taken literally and an empty `-p=` is an error. Pass a short prompt that points to a prompt file, plus `--add-dir` for that file's folder | yes |
+| Output | `--output-format json` → `{status: "SUCCESS"\|"ERROR", response, error, usage, conversation_id}` | yes |
+| Timeout | `--print-timeout 600s` | yes |
+| `--mode plan` | **unsuitable**: it writes its own `implementation_plan.md` into `~/.gemini/…/brain/` and asks for approval instead of answering | yes |
+| Default mode | **writes freely** in print mode (both `write_file` and shell) when the folder is trusted | yes |
+| `--sandbox` | does **not** stop writes inside the workspace | yes |
+| Deny rules | `--settings '{"permissions":{"deny":["write_file(*)","write_file(/)","command(*)"]}}'` blocks file writes and all shell commands. Deny wins over allow, so a read-only allowlist (`command(git log)`) cannot be combined with `command(*)` | yes |
+| Without shell | it can read files but cannot list folders or grep: too weak for a code reviewer | yes |
+
+Conclusion for `agy` in read-only roles: deny `write_file` (keeps the honest path clean), keep the shell for
+reading, and run it in a **disposable snapshot worktree** so a stray shell write cannot touch the user's
+checkout. The core checks the snapshot for changes afterwards and reports them.

@@ -1,0 +1,189 @@
+# agent-tribunal: design
+
+Status: draft for review. Background: [origin.md](origin.md). CLI facts: [cli-notes.md](cli-notes.md).
+
+## 1. What it does
+
+`tribunal` runs a plan → review → revise loop across different coding agents. Each role runs in its own fresh,
+headless process, so the reviewer never shares the planner's context. Files in the repo are the only contract
+between roles.
+
+Roles:
+
+| Role | Writes? | Job |
+|---|---|---|
+| planner | plan text (via the core) | writes `plan.md`, verifies each finding against the code, revises |
+| reviewer | no | audits the plan against the code, writes findings with severity and evidence |
+| arbiter | no | rules on disputed findings, decides at the round cap, optionally confirms "go" |
+| developer | yes (later) | implements the approved plan step by step (v2; out of scope for v1) |
+
+Each role is one of `claude`, `codex`, `agy`. Any combination works, including the same CLI in two roles
+(still separate processes and contexts).
+
+## 2. Role config
+
+Resolved in this order, later wins:
+
+1. built-in defaults
+2. user config `~/.config/agent-tribunal/config.json`
+3. repo config `.tribunal.json` at the repo root
+4. command-line flags: `--planner codex --reviewer agy --arbiter claude`
+
+```json
+{
+  "roles": {
+    "planner":  { "agent": "claude" },
+    "reviewer": { "agent": "agy", "model": null, "extraArgs": [] },
+    "arbiter":  { "agent": "codex" }
+  },
+  "maxRounds": 4,
+  "arbiter": { "confirmGo": false },
+  "plansDir": "docs/plans",
+  "timeoutMinutes": 20,
+  "commit": true
+}
+```
+
+When `tribunal` runs in a terminal and no config sets the roles, it asks once (three prompts with the
+detected CLIs as choices) and offers to save the answer to `.tribunal.json`. The skill entry points ask the
+user through their own agent UI and pass flags.
+
+## 3. Files per plan
+
+Everything for one plan lives in `<plansDir>/<topic>/`:
+
+| File | Written by | Content |
+|---|---|---|
+| `brief.md` | human / calling agent | what the plan is for, constraints, key files |
+| `plan.md` | planner (through the core) | the plan; skeleton from origin.md minus the findings map |
+| `review-N.md` | reviewer (through the core) | review of plan revision N, fixed structure (section 6) |
+| `decisions.md` | planner, arbiter (through the core) | append-only: per review, each finding → accepted / rejected / partly, evidence, where addressed; arbiter rulings |
+| `questions.md` | planner (through the core), human | owner questions: id, question, recommended answer, must be answered before step X, status, answer |
+| `tribunal.json` | core | state: roles, round, status, commit per revision, review counts |
+| `.runs/` | core | per call: prompt, raw output, stderr, timing (git-ignored) |
+
+The findings map moves out of `plan.md` into `decisions.md`, so the plan the developer gets stays clean.
+
+**Agents never write files directly.** Every role returns text on stdout; the core validates it and writes the
+file. That gives one write path for all three CLIs, lets the core check structure before anything lands, and
+lets reviewer and arbiter run read-only. (The planner returns the whole `plan.md` each revision, between file
+markers; the git diff shows what changed.)
+
+**Git.** If the repo is a git repo and `commit` is on, the core commits only the plan folder after each step:
+`tribunal(<topic>): plan r1 (claude)`, `review 1 (agy)`, `plan r2`, … It never pushes. The commit of each plan
+revision is stored in `tribunal.json`; the next reviewer gets `git diff <prev> <curr> -- plan.md` precomputed in
+its prompt, so it does not need a shell to see what changed.
+
+## 4. The loop
+
+```
+init ─► plan r1 ─► review 1 ─► stop? ──yes──► done (approved)
+                     ▲           │no
+                     │           ▼
+                     │      planner verifies findings + revises (r N+1) + decisions
+                     │           │
+                     │      disputes? ──yes──► arbiter rules ─► overturned? ─► planner revises once more
+                     │           │no
+                     └───────────┘   (until maxRounds; then arbiter decides)
+```
+
+**Stop rule**, checked after each review (counts parsed from `review-N.md`, section 6):
+
+- **approved**: verdict is `go`, no open blockers or majors among new findings, and every earlier blocker/major
+  is `Fixed` or `Fixed differently (acceptable)`. Remaining minors/nits get one last planner pass with no
+  further review (origin lesson: round 5 was unnecessary).
+- **revise**: otherwise, if `round < maxRounds`.
+- **round cap**: at `maxRounds` the arbiter reads the plan, the last review and `decisions.md` and returns
+  `go` / `no-go` with the list of what must still change. The run ends with that ruling for the human.
+
+The planner must verify each finding against the code and may reject it with evidence (origin lesson: one
+reviewer claim was wrong).
+
+## 5. Arbiter and owner questions
+
+The arbiter runs **on demand** (default), never as a fourth voice every round:
+
+1. **Dispute**: the planner rejected or partly rejected a blocker or major. The arbiter gets the finding, the
+   planner's evidence and the code, and returns `uphold` (reviewer right: planner must address it) or
+   `overturn` (planner right: closed). Rulings are binding and appended to `decisions.md`. Upheld findings send
+   the planner back for one more revision before the next review.
+2. **Round cap** (section 4).
+3. **Confirm go** (only if `arbiter.confirmGo`): a final independent read before `approved`.
+
+**Owner questions** are business decisions no agent may answer. Reviewer and planner list them; the planner
+keeps `questions.md` (id, question, recommended answer assumed until decided, "before step X"). The loop does
+not stop for them unless one is marked `blocks: plan`; then it pauses with exit code 3. At the end the core
+prints all open questions. In a terminal, `tribunal answer <topic> Q3 "…"` records the answer; inside an
+agent, the skill asks the human in the agent's own UI and records it the same way. The next revision reads the
+answers.
+
+## 6. Structure checks and one retry
+
+Each produced file is validated before it is written:
+
+- **plan.md**: required sections (Summary, What exists today, Design, Tests, Risks and open questions, Phased
+  rollout), non-empty, file markers balanced.
+- **review-N.md**: required headings from the origin template; a `## Verdict` that ends with `Verdict: go` or
+  `Verdict: revise`; each new finding as `### F<N>.<k> [blocker|major|minor|nit] <title>` with an
+  `Evidence:` line; the previous-findings table has a status from the allowed set for every earlier
+  blocker/major; counts are derived from the headings, not trusted from prose.
+- **decisions block**: one entry per finding of the review, each `accepted|rejected|partly` with evidence.
+- **arbiter ruling**: one `uphold|overturn` per disputed finding, or `go|no-go` at the cap.
+
+On failure the core reruns the same role once, with the exact list of failed checks appended. A second failure
+stops the run (`status: failed`, exit 2) and keeps the raw output in `.runs/`. A CLI that exits non-zero, times
+out, or reports an error counts as a failure the same way.
+
+## 7. Adapters
+
+One small module per CLI with the same interface:
+
+```js
+run({ prompt, cwd, access: "read" | "write", timeoutMs, model, extraArgs, promptFile })
+  → { text, exitCode, durationMs, usage, raw }
+```
+
+| | claude | codex | agy |
+|---|---|---|---|
+| call | `claude -p --output-format json --no-session-persistence` | `codex exec --ephemeral --skip-git-repo-check -o <file> -` | `agy -p="Read and follow <promptFile>" --output-format json --add-dir <runDir> --print-timeout` |
+| prompt | stdin | stdin | prompt file |
+| read-only | `--permission-mode plan --tools Read,Grep,Glob` | `--sandbox read-only` | deny `write_file` + snapshot worktree |
+| answer | `.result` | the `-o` file | `.response` (`status` must be `SUCCESS`) |
+
+The core enforces the timeout for all three (kill after `timeoutMinutes`). `agy` read-only roles run in a
+throwaway `git worktree` at HEAD (a warning if the checkout has uncommitted changes the reviewer will not see);
+the core reports and discards any change found there. The binary path can be overridden per CLI with an
+environment variable (`TRIBUNAL_CLAUDE_BIN`, …), which is how tests swap in mock CLIs.
+
+## 8. Packaging
+
+```
+bin/tribunal.js          CLI entry (Node ≥ 20, no runtime dependencies)
+src/                     core: config, loop, state, git, prompts, validators, adapters/
+templates/               prompt templates per role, plan skeleton, review skeleton
+skill/SKILL.md           one skill text, shared by all three agents
+plugins/claude/          Claude Code plugin: .claude-plugin/plugin.json + skills/tribunal → skill/
+plugins/codex/           Codex plugin manifest + the same skill
+plugins/agy/             Antigravity plugin.json + the same skill
+test/                    node:test, mock CLIs in test/fixtures/bin
+```
+
+Commands:
+
+```
+tribunal init <topic> [--brief file]     create the folder and brief.md
+tribunal run <topic> [role flags]        the whole loop, every role headless
+tribunal step <topic> <review|revise|arbitrate>   one step (used by the skill)
+tribunal status <topic>                  round, verdict, counts, open questions
+tribunal answer <topic> <Qid> "<text>"   record an owner answer
+tribunal doctor                          which CLIs are installed and logged in
+```
+
+**Two ways to drive it.** `tribunal run` is fully headless. Inside an agent, the skill lets that agent play
+its own role (usually planner) in its own session and call `tribunal step <topic> review` /
+`arbitrate` for the others, so the user keeps talking to one agent. Both write the same files.
+
+## 9. Not in v1
+
+Developer role (gets the approved plan step by step, one commit per step, reviewer checks each step); ACP
+sessions instead of one-shot processes; parallel reviewers; cost budgets per run.
