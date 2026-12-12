@@ -17,13 +17,93 @@
 </p>
 
 <p align="center">
-  <a href="#-quick-start">Quick start</a> ·
-  <a href="#-use-it-from-inside-your-agent">Inside your agent</a> ·
-  <a href="#-how-the-loop-decides">How it decides</a> ·
-  <a href="#%EF%B8%8F-configuration">Configuration</a>
+  <a href="#-get-started-in-2-minutes"><b>Install</b></a> ·
+  <a href="#-call-it-from-your-agent"><b>Call it from your agent</b></a> ·
+  <a href="examples/todo-tags">See a real result</a> ·
+  <a href="#-faq">FAQ</a>
 </p>
 
 ---
+
+## ⚡ Get started in 2 minutes
+
+**You need:** Node.js 20+, git, and at least two of [Claude Code](https://docs.claude.com/en/docs/claude-code),
+[Codex CLI](https://github.com/openai/codex) and Antigravity CLI, installed and logged in.
+
+**1. Install the `tribunal` command** (once per machine):
+
+```bash
+npm install -g agent-tribunal
+tribunal doctor        # shows which agents it found
+```
+
+**2. Add the skill to the agent you work in:**
+
+<table>
+<tr><th width="20%">Agent</th><th>Install the plugin</th></tr>
+<tr><td><img src="https://img.shields.io/badge/Claude_Code-d97706" alt="Claude Code"></td>
+<td>In Claude Code, type:
+
+```text
+/plugin install agent-tribunal --marketplace shae128/agent-tribunal
+```
+</td></tr>
+<tr><td><img src="https://img.shields.io/badge/Codex-10b981" alt="Codex"></td>
+<td>In your terminal:
+
+```bash
+codex plugin marketplace add shae128/agent-tribunal
+codex plugin add agent-tribunal@agent-tribunal
+```
+</td></tr>
+<tr><td><img src="https://img.shields.io/badge/Antigravity-6366f1" alt="Antigravity"></td>
+<td>In your terminal:
+
+```bash
+git clone https://github.com/shae128/agent-tribunal
+agy plugin install ./agent-tribunal/plugins/agy
+```
+</td></tr>
+</table>
+
+**3. Start a new session** in that agent, so it loads the skill. That's it.
+
+## 💬 Call it from your agent
+
+Open your project in the agent and either call the skill by name or just ask in plain words:
+
+| Agent | Call it directly | Or just say |
+|---|---|---|
+| **Claude Code** | `/agent-tribunal:tribunal plan rate limiting for the API` | *"Plan rate limiting with tribunal"* |
+| **Codex** | type `$`, pick **agent-tribunal:tribunal**, then your request | *"Use tribunal to plan rate limiting"* |
+| **Antigravity** | `/tribunal plan rate limiting for the API` | *"Plan rate limiting with tribunal"* |
+
+The agent asks you a few setup questions (topic name, who reviews, who arbitrates), writes the plan itself,
+and runs the other agents as reviewer and arbiter in the background. When it finishes you get the approved
+plan, what each review found, and the business questions only you can answer.
+
+**Things to ask:**
+
+- *"Plan the CSV export feature with tribunal. Have Codex review it."*
+- *"I want to move sessions from cookies to Redis. Make a plan with tribunal, Antigravity reviews, max 3 rounds."*
+- *"Cross-review this migration plan with another agent before we start."*
+- *"Plan how to add dark mode. Keep it small; ask me before anything that changes the database."*
+
+> [!TIP]
+> **No code is changed.** tribunal only writes and commits Markdown files in `docs/plans/<topic>/`, and it never
+> pushes. Every reviewer and arbiter runs read-only.
+
+## 👀 See a real result
+
+[`examples/todo-tags`](examples/todo-tags) is an unedited run: Claude Code planned tags for a small todo app,
+Antigravity reviewed, Codex confirmed. Open [review-1.md](examples/todo-tags/plan/review-1.md) to see the kind
+of findings you get, for example:
+
+> **F1.2 [major] `tagCounts` does not guard against `Object.prototype` key collisions.** Valid tags include
+> `constructor` and `__proto__` … a plain-object implementation will corrupt output … Required change: accumulate
+> counts in a `Map`, and add a unit test.
+
+The planner had missed it; the approved plan now requires a `Map`, with a test.
 
 ## ✨ Why
 
@@ -81,18 +161,35 @@ flowchart TD
 Every step is committed to git (`tribunal(<topic>): review 2 (agy)`), so the plan's history is easy to
 follow. `tribunal` never pushes.
 
-## 🚀 Quick start
+## 🔄 How it works inside your agent
 
-**Requirements:** Node.js 20+, git, and at least two of
-[Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex CLI](https://github.com/openai/codex) and
-Antigravity CLI, each installed and logged in.
+The agent you talk to plays the planner in its own session (`--planner self`), so it plans with everything it
+already knows about your project. `tribunal` runs the reviewer and the arbiter as separate headless agents in
+between, and keeps the record.
 
-```bash
-npm install -g agent-tribunal
-tribunal doctor
+```mermaid
+sequenceDiagram
+    participant You
+    participant Agent as Your agent (planner)
+    participant T as tribunal
+    participant Rev as Reviewer (headless)
+    You->>Agent: "Plan X with tribunal"
+    Agent->>T: tribunal run X --planner self
+    T-->>Agent: exit 4: your turn, prompt file
+    Agent->>Agent: writes plan.md
+    Agent->>T: tribunal run X
+    T->>Rev: review revision 1
+    Rev-->>T: review-1.md
+    T-->>Agent: exit 4: revise
+    Note over Agent,T: …until approved (exit 0)
+    Agent-->>You: plan, findings per round, owner questions
 ```
 
-`doctor` shows which agent CLIs it found and the default roles. Then, in your repo:
+The skill text is the same for all three agents: [skill/SKILL.md](skill/SKILL.md).
+
+## 🖥️ Run it from a terminal
+
+No agent app needed: every role, the planner included, runs headless. In your repo:
 
 ```bash
 tribunal init billing-retries --brief-text "Retry failed card payments up to 3 times with backoff"
@@ -128,43 +225,7 @@ $ tribunal run tags --planner claude --reviewer agy --arbiter codex --confirm-go
 |:---:|:---:|:---:|:---:|
 | ~9 min | ~$0.70 | 2 (8 findings → 0) | 8, each with a recommended answer |
 
-Agy and Codex used their own plans.
-
-## 🤖 Use it from inside your agent
-
-Install the CLI first (`npm install -g agent-tribunal`), then the plugin for your agent. The plugin adds a
-`tribunal` skill: the agent you are talking to plays the planner in its own session (`--planner self`), and
-`tribunal` runs the reviewer and the arbiter headless in between.
-
-| Agent | Install the plugin |
-|---|---|
-| <img src="https://img.shields.io/badge/Claude_Code-d97706" alt="Claude Code"> | `/plugin install agent-tribunal --marketplace shae128/agent-tribunal` |
-| <img src="https://img.shields.io/badge/Codex-10b981" alt="Codex"> | `codex plugin marketplace add shae128/agent-tribunal`<br>`codex plugin add agent-tribunal@agent-tribunal` |
-| <img src="https://img.shields.io/badge/Antigravity-6366f1" alt="Antigravity"> | `git clone https://github.com/shae128/agent-tribunal`<br>`agy plugin install ./agent-tribunal/plugins/agy` |
-
-Then just ask:
-
-> *"Plan the billing retries feature with tribunal; have codex review it."*
-
-```mermaid
-sequenceDiagram
-    participant You
-    participant Agent as Your agent (planner)
-    participant T as tribunal
-    participant Rev as Reviewer (headless)
-    You->>Agent: "Plan X with tribunal"
-    Agent->>T: tribunal run X --planner self
-    T-->>Agent: exit 4: your turn, prompt file
-    Agent->>Agent: writes plan.md
-    Agent->>T: tribunal run X
-    T->>Rev: review revision 1
-    Rev-->>T: review-1.md
-    T-->>Agent: exit 4: revise
-    Note over Agent,T: …until approved (exit 0)
-    Agent-->>You: plan, findings per round, owner questions
-```
-
-The skill text is the same for all three agents: [skill/SKILL.md](skill/SKILL.md).
+Agy and Codex used their own plans. All the files from this run are in [examples/todo-tags](examples/todo-tags).
 
 ## 📁 What ends up in your repo
 
@@ -200,6 +261,65 @@ file.
 > **Reviewers can be strict.** Codex in particular tends to find a new edge case every round. The reviewer
 > prompt asks it to match severity to the project's stakes, and the round limit plus the arbiter stop an
 > endless loop. Expect the planner to reject some findings with evidence: that is the loop working.
+
+## ❓ FAQ
+
+<details>
+<summary><b>Will it change my code?</b></summary>
+
+No. It writes Markdown files in `docs/plans/<topic>/` and commits only that folder. Reviewers and arbiters run
+read-only (Antigravity, which has no read-only mode, runs in a throwaway copy of your repo). It never pushes.
+
+</details>
+
+<details>
+<summary><b>Do I need all three agents?</b></summary>
+
+Two is enough: one plans, the other reviews and arbitrates. Three is best, because the arbiter is then
+independent of both. `tribunal doctor` shows what you have.
+
+</details>
+
+<details>
+<summary><b>How long does it take, and what does it cost?</b></summary>
+
+Each review is a full agent session that reads your code: expect a few minutes per call and 10 to 30 minutes for a
+whole plan. Each agent uses your own subscription or API key. In the example run, Claude's two planner calls cost
+about $0.70; Codex and Antigravity used their own plans.
+
+</details>
+
+<details>
+<summary><b>I'm not a developer. Is this for me?</b></summary>
+
+If you ask an AI agent to build things, yes. You don't need to read the reviews: what comes back is a plan two
+agents agreed on, plus a short list of business questions in plain language (each with a recommended answer).
+Answer those, and hand the plan to your agent to build.
+
+</details>
+
+<details>
+<summary><b>What if the agents disagree forever?</b></summary>
+
+They can't: there is a round limit (4 by default). At the limit the arbiter reads everything and decides go or
+no-go, with a list of what must still change.
+
+</details>
+
+<details>
+<summary><b>Does it work without git?</b></summary>
+
+Yes, without commits. Git is strongly recommended: it records every step, and Antigravity needs it for its
+throwaway copy (without git it runs in your folder, and tribunal warns you).
+
+</details>
+
+<details>
+<summary><b>Can I run it without an agent app, just from the terminal?</b></summary>
+
+Yes, see [Run it from a terminal](#%EF%B8%8F-run-it-from-a-terminal). A headless agent then plays the planner too.
+
+</details>
 
 ## ⚙️ Configuration
 

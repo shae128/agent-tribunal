@@ -1,0 +1,1 @@
+Add tags to todos (add 'buy milk' --tag home --tag errands), a 'list --tag X' filter, and a 'tags' command that lists tags with counts. Existing todo files written by the current version must keep loading unchanged. Keep zero dependencies.

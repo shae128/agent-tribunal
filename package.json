@@ -26,9 +26,14 @@
     "claude-code",
     "codex",
     "antigravity",
-    "agents",
+    "ai-agents",
+    "multi-agent",
     "code-review",
-    "planning"
+    "plan-review",
+    "planning",
+    "agent-skill",
+    "claude-code-plugin",
+    "codex-plugin"
   ],
   "license": "MIT",
   "author": "agent-tribunal contributors",
