@@ -50,13 +50,20 @@ function normaliseRoles(cfg) {
 }
 
 /**
- * defaults < user config < repo .tribunal.json < pinned roles from state < command-line flags.
+ * defaults < user config < repo .tribunal.json < pinned roles and settings from state < command-line flags.
  * flags: { planner, reviewer, arbiter, maxRounds, confirmGo, commit, timeoutMinutes }
  */
-export function loadConfig({ root, flags = {}, pinnedRoles, env = process.env }) {
+export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env = process.env }) {
   let cfg = normaliseRoles(merge(DEFAULTS, normaliseRoles(readJson(userConfigPath(env)))));
   cfg = normaliseRoles(merge(cfg, normaliseRoles(readJson(join(root, '.tribunal.json')))));
   if (pinnedRoles) cfg = merge(cfg, { roles: pinnedRoles });
+  if (pinnedSettings) {
+    const { maxRounds, confirmGo, timeoutMinutes, commit } = pinnedSettings;
+    if (maxRounds != null) cfg.maxRounds = maxRounds;
+    if (confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo };
+    if (timeoutMinutes != null) cfg.timeoutMinutes = timeoutMinutes;
+    if (commit != null) cfg.commit = commit;
+  }
   for (const r of ROLES) if (flags[r]) cfg.roles[r] = { ...cfg.roles[r], agent: flags[r] };
   if (flags.maxRounds != null) cfg.maxRounds = Number(flags.maxRounds);
   if (flags.confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo: Boolean(flags.confirmGo) };
@@ -74,4 +81,9 @@ export function validateConfig(cfg, agentNames) {
   }
   if (!(cfg.maxRounds >= 1)) errors.push('maxRounds must be at least 1.');
   return errors;
+}
+
+/** The run settings a topic keeps between invocations, so a resume without flags behaves the same. */
+export function settingsOf(cfg) {
+  return { maxRounds: cfg.maxRounds, confirmGo: Boolean(cfg.arbiter?.confirmGo), timeoutMinutes: cfg.timeoutMinutes, commit: cfg.commit };
 }

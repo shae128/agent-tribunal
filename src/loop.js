@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ADAPTERS, runAgent as defaultRunAgent } from './adapters/index.js';
 import * as defaultGit from './git.js';
+import { settingsOf } from './config.js';
 import { render, retryNote, headlessPlannerContract, selfPlannerContract } from './prompts.js';
 import {
   parseFileBlocks, validatePlan, validateReview, validateDecisions, validateRulings, validateGoRuling,
@@ -93,6 +94,7 @@ export async function run({ root, topic, cfg, deps = {} }) {
     throw new TribunalError(`Write the brief first: ${ctx.paths.briefPath}`, EXIT.usage);
   }
   ctx.state.roles = Object.fromEntries(Object.entries(cfg.roles).map(([r, v]) => [r, v.agent]));
+  ctx.state.settings = settingsOf(cfg);
   ctx.seq = ctx.state.history.length;
 
   try {
@@ -220,6 +222,12 @@ function plannerVars(ctx, kind, p, retry) {
       'rejected or partly rejected; its rulings are at the end of the decisions file. Address exactly those\n' +
       `findings now: ${s.upheld.join(', ')}. Do not write a decisions block.\n`;
   }
+  if (kind === 'finalize' && s.arbiterGoChanges) {
+    finalNote = '\nThe arbiter approved the plan on condition of the changes below. This is the final touch-up:\n' +
+      'apply every one of them, and the review findings you accept. There will be no further review, so change\n' +
+      'nothing beyond what these need.\n';
+    arbiterNote = `\nThe arbiter's required changes (binding):\n${s.arbiterGoChanges}\n`;
+  }
   if (s.arbiterMustChange) {
     arbiterNote = `\nThe arbiter did not confirm "go". It requires these changes (binding):\n${s.arbiterMustChange}\n`;
   }
@@ -323,11 +331,12 @@ function afterPlan(ctx, kind, agent, decisions) {
   s.round = newRound;
   if (sha) s.planCommits[newRound] = sha;
   delete s.arbiterMustChange;
+  if (kind === 'finalize') delete s.arbiterGoChanges;
   s.upheld = [];
 
   if (kind === 'finalize') {
     s.next = 'done';
-    s.status = s.status === 'approved-by-arbiter' ? s.status : 'approved';
+    s.status = s.arbiter?.kind === 'cap' && s.arbiter.decision === 'go' ? 'approved-by-arbiter' : 'approved';
     return null;
   }
   if (kind === 'revise' && decisions) {
@@ -443,6 +452,12 @@ async function disputeStep(ctx) {
   s.next = upheld.length ? 'amend' : 'review';
 }
 
+/** True when an arbiter "Must change" section asks for something (not empty, not "none"). */
+export function hasChanges(text) {
+  const t = (text || '').replace(/[*_`.\s]/g, '').toLowerCase();
+  return t !== '' && t !== 'none' && t !== 'nothing' && t !== 'n/a';
+}
+
 async function goStep(ctx, kind) {
   const s = ctx.state;
   const R = s.round;
@@ -462,12 +477,16 @@ async function goStep(ctx, kind) {
   const { decision, mustChange } = result.data;
   ctx.log(`arbiter ${title}: ${decision}`);
   s.arbiter = { kind, decision, mustChange };
-  if (kind === 'cap') {
-    s.status = decision === 'go' ? 'approved-by-arbiter' : 'no-go';
+  const changes = hasChanges(mustChange);
+  if (decision === 'go') {
+    s.status = kind === 'cap' ? 'approved-by-arbiter' : 'approved';
+    // A "go" with a Must change list is a conditional go: the planner applies it in the final pass.
+    if (changes) s.arbiterGoChanges = mustChange;
+    const wantsTouchUp = changes || (kind !== 'cap' && s.reviews[R].findings.length && ctx.cfg.finalTouchUp);
+    s.next = wantsTouchUp ? 'finalize' : 'done';
+  } else if (kind === 'cap') {
+    s.status = 'no-go';
     s.next = 'done';
-  } else if (decision === 'go') {
-    s.status = 'approved';
-    s.next = s.reviews[R].findings.length && ctx.cfg.finalTouchUp ? 'finalize' : 'done';
   } else if (R < ctx.cfg.maxRounds) {
     s.arbiterMustChange = mustChange || 'See the arbiter ruling at the end of the decisions file.';
     s.status = 'running';

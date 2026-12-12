@@ -144,6 +144,39 @@ test('round cap: arbiter go ends approved-by-arbiter', async () => {
   assert.match(agent.calls.filter((c) => c.role === 'reviewer')[1].prompt, /last review round/);
 });
 
+test('round cap: a conditional go sends its Must change list to a final planner pass', async () => {
+  const t = setup({ flags: { maxRounds: 2 } });
+  const agent = scripted({
+    planner: [plannerAnswer(), plannerAnswer({ decisionsText: decisions(1, { 'F1.1': 'accepted' }) }), plannerAnswer({ decisionsText: decisions(2, { 'F2.1': 'accepted' }) })],
+    reviewer: [
+      review(1, { verdict: 'revise', findings: [{ id: 'F1.1', sev: 'major' }] }),
+      review(2, { verdict: 'revise', statuses: { 'F1.1': 'Fixed' }, findings: [{ id: 'F2.1', sev: 'major' }] }),
+    ],
+    arbiter: [goRuling('go', '1. Replace the stale helper reference in undo().')],
+  });
+  const { code, state } = await t.go(agent);
+  assert.equal(code, EXIT.approved);
+  assert.equal(state.status, 'approved-by-arbiter');
+  assert.equal(state.round, 3);
+  assert.equal(state.arbiterGoChanges, undefined);
+  const last = agent.calls.filter((c) => c.role === 'planner')[2].prompt;
+  assert.match(last, /Replace the stale helper reference/);
+  assert.match(last, /approved the plan on condition/);
+});
+
+test('run settings are kept in state, and a resume without flags uses them', async () => {
+  const t = setup({ flags: { maxRounds: 2, confirmGo: true, timeoutMinutes: 7 } });
+  const agent = scripted({ planner: [plannerAnswer()], reviewer: [review(1)], arbiter: [goRuling('go')] });
+  const { state } = await t.go(agent);
+  assert.deepEqual(state.settings, { maxRounds: 2, confirmGo: true, timeoutMinutes: 7, commit: false });
+  const resumed = loadConfig({ root: t.root, flags: {}, pinnedSettings: state.settings, env: { HOME: t.root } });
+  assert.equal(resumed.maxRounds, 2);
+  assert.equal(resumed.arbiter.confirmGo, true);
+  assert.equal(resumed.timeoutMinutes, 7);
+  const overridden = loadConfig({ root: t.root, flags: { maxRounds: 5 }, pinnedSettings: state.settings, env: { HOME: t.root } });
+  assert.equal(overridden.maxRounds, 5);
+});
+
 test('structure check: one retry with the errors, then success', async () => {
   const t = setup();
   const agent = scripted({ planner: [plannerAnswer()], reviewer: ['I think it is fine.', review(1)] });

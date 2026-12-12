@@ -63,7 +63,7 @@ Everything for one plan lives in `<plansDir>/<topic>/`:
 | `review-N.md` | reviewer (through the core) | review of plan revision N, fixed structure (section 6) |
 | `decisions.md` | planner, arbiter (through the core) | append-only: per review, each finding → accepted / rejected / partly, evidence, where addressed; arbiter rulings |
 | `questions.md` | planner (through the core), human | owner questions: id, question, recommended answer, must be answered before step X, status, answer |
-| `tribunal.json` | core | local run state: roles, round, next step, commit per revision, review counts (git-ignored: it records the sha of commits made after it) |
+| `tribunal.json` | core | local run state: roles and run settings (rounds, confirm-go, timeout, commit) kept from the first run, round, next step, commit per revision, review counts (git-ignored: it records the sha of commits made after it) |
 | `.runs/` | core | per call: prompt, argv, raw output, stderr, answer; plan diffs (git-ignored) |
 
 The findings map moves out of `plan.md` into `decisions.md`, so the plan the developer gets stays clean.
@@ -98,7 +98,9 @@ init ─► plan r1 ─► review 1 ─► stop? ──yes──► done (approv
   further review (origin lesson: round 5 was unnecessary).
 - **revise**: otherwise, if `round < maxRounds`.
 - **round cap**: at `maxRounds` the arbiter reads the plan, the last review and `decisions.md` and returns
-  `go` / `no-go` with the list of what must still change. The run ends with that ruling for the human.
+  `go` / `no-go` with the list of what must still change. A `go` with a non-empty "Must change" list is a
+  conditional go: the planner applies the list in one final pass (no further review), and the run ends
+  approved by the arbiter. A `no-go` ends the run for the human. The same applies to a confirm-go ruling.
 
 The planner must verify each finding against the code and may reject it with evidence (origin lesson: one
 reviewer claim was wrong).

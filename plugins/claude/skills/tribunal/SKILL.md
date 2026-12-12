@@ -9,7 +9,9 @@ description: Run a plan → review → revise loop across different coding agent
 CLI (`claude`, `codex` or `agy`). The files in `docs/plans/<topic>/` are the contract: `brief.md`, `plan.md`,
 `review-N.md`, `decisions.md`, `questions.md`. Git commits record each step.
 
-Check it is installed: `tribunal doctor` (or `npx agent-tribunal doctor`). It lists which agent CLIs exist.
+Check it is installed: `tribunal doctor`. It lists which agent CLIs exist. The plugin brings only this skill,
+not the command: if `tribunal` is not found, ask the user to install it with `npm install -g agent-tribunal`
+(or use `npx -y agent-tribunal <command>` in its place). Do not install it without asking.
 
 ## 1. Agree the setup with the user
 

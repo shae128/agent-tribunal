@@ -17,7 +17,7 @@ Usage
 
 Agents: ${AGENT_NAMES.join(', ')}; the planner may also be "self" (the agent that runs tribunal writes the plan).
 Defaults: planner claude, reviewer agy, arbiter codex; override in .tribunal.json, ~/.config/agent-tribunal/config.json
-or with flags. The roles of a topic are pinned at its first run; flags change them.
+or with flags. A topic keeps its roles, rounds, --confirm-go, timeout and commit setting from its first run; flags change them.
 
 Common options: --cwd <dir> (default: current directory; the git root is used when there is one)
 
@@ -89,11 +89,11 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     return EXIT.approved;
   }
 
-  // Everything below works on an existing topic; pin roles from its state unless flags change them.
+  // Everything below works on an existing topic; pin roles and settings from its state unless flags change them.
   const base = loadConfig({ root, env });
   const state = loadState(topicPaths(root, base.plansDir, topic));
   const pinned = state.roles ? Object.fromEntries(Object.entries(state.roles).map(([r, a]) => [r, { agent: a }])) : undefined;
-  const cfg = loadConfig({ root, flags: configFlags(flags), pinnedRoles: pinned, env });
+  const cfg = loadConfig({ root, flags: configFlags(flags), pinnedRoles: pinned, pinnedSettings: state.settings, env });
 
   if (cmd === 'status') {
     stdout.write(describe({ root, cfg, topic }).text + '\n');

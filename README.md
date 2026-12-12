@@ -13,6 +13,9 @@ Each role is one of **Claude Code** (`claude`), **Codex** (`codex`) or **Antigra
 combination. Every role runs in its own fresh headless process, so the reviewer never shares the planner's
 context. That independence is why it finds what the planner missed.
 
+> **Status: v0.1, early.** Tested end to end on small repos with all three agents in each role. Expect rough
+> edges on large codebases; issues and reports from real runs are welcome.
+
 ## Why
 
 A plan reviewed by the agent that wrote it inherits that agent's blind spots. Reviewing it by hand with a second
@@ -56,9 +59,30 @@ Each call can take several minutes. When it ends:
 tribunal status billing-retries
 ```
 
+## What a run looks like
+
+A real headless run on a small todo app (planner `claude`, reviewer `agy`, arbiter `codex`, `--confirm-go`):
+
+```
+[tribunal] plan: claude ok (1m29s)
+[tribunal] review-1: agy ok (3m56s)
+[tribunal] review 1: verdict revise; new 0 blocker, 2 major, 6 minor, 0 nit; 0/0 earlier closed
+[tribunal] revise-r1: claude ok (1m47s)
+[tribunal] review-2: agy ok (1m51s)
+[tribunal] review 2: verdict go; new 0 blocker, 0 major, 0 minor, 0 nit; 2/2 earlier closed
+[tribunal] arbiter confirming go: go
+[tribunal] finished: approved after 2 review(s); plan revision 2: docs/plans/tags/plan.md
+[tribunal] open owner questions (8):
+[tribunal]   Q1 (before step 1): Should tags be case-insensitive? [recommended: Yes. Lowercase on input …]
+```
+
+About 9 minutes in all, and about $0.70 of Claude usage for the two planner calls. Agy and Codex used their
+own plans. A review is a full agent session that reads your code, so expect minutes per call, not seconds.
+
 ## Using it from inside an agent
 
-Install the plugin for your agent; it adds a `tribunal` skill. The agent you are talking to plays the planner
+Install the CLI first (`npm install -g agent-tribunal`): the plugin adds only the `tribunal` skill, which calls
+the CLI. The agent you are talking to plays the planner
 in its own session (`--planner self`), and `tribunal` runs the reviewer and the arbiter headless in between.
 
 | Agent | Install |
@@ -97,7 +121,8 @@ It never pushes.
 - **The planner verifies every finding** against the code and may reject it with evidence.
 - **The arbiter runs only when needed**: when the planner rejects a blocker or major (it rules uphold or
   overturn, and upheld findings go straight back to the planner), when the round limit is hit (it rules go or
-  no-go), and, with `--confirm-go`, to confirm the reviewer's approval.
+  no-go), and, with `--confirm-go`, to confirm the reviewer's approval. A "go" that still lists changes is a
+  conditional go: the planner applies them in one last pass, without another review.
 - **Owner questions** are collected for you. The loop pauses only if one is marked as blocking the plan; answer
   with `tribunal answer <topic> Q2 "…"`.
 - **Structure checks**: every answer is checked (sections, verdict line, finding ids, a status for each open
@@ -108,7 +133,7 @@ It never pushes.
 
 Defaults: planner `claude`, reviewer `agy`, arbiter `codex`, 4 review rounds, 20-minute timeout per call.
 Override them in `~/.config/agent-tribunal/config.json`, in `.tribunal.json` at the repo root, or with flags.
-A topic's roles are pinned at its first run; flags change them.
+A topic keeps its roles, `--max-rounds`, `--confirm-go`, timeout and commit setting from its first run, so `tribunal run <topic>` with no flags resumes the same way; flags change them.
 
 ```json
 {
@@ -148,6 +173,11 @@ Exit codes: `0` approved, `1` usage error, `2` failed, `3` waiting for an owner 
 Antigravity CLI has no read-only mode that keeps the shell (plan mode writes its own plan file; default mode
 and `--sandbox` both allow writes), so `tribunal` runs it in a disposable worktree and reports any file it
 touched there. Details: [docs/cli-notes.md](docs/cli-notes.md).
+
+**Reviewers can be strict.** Codex in particular tends to find a new edge case every round (file modes,
+symlinks, partial writes). The reviewer prompt asks it to match severity to the project's stakes, and the
+round limit plus the arbiter stop an endless loop, but expect the planner to reject some findings with
+evidence. That is the loop working.
 
 **Cost**: each call is a full agent session that reads your code. Claude Code also loads your global
 CLAUDE.md, plugins and settings into every headless call; pass `"extraArgs": ["--bare"]` if you use an API

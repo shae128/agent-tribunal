@@ -19,13 +19,18 @@ What to do
 C. Consistency between sections; list contradictions, including older text the edits did not reach.
 D. Readiness: can step 1 of the rollout start now? If not, list only what blocks it.
 E. Owner questions: business decisions only the owner can make. List them; say before which step each must be
-   answered. Do not answer them.
+   answered. Do not answer them. In questions.md, "Blocks plan: yes" means the plan cannot be written without
+   the answer; a question that is only needed before an implementation step is correctly "Blocks plan: no".
 {{lastRoundNote}}
 Severity
 - blocker: step 1 cannot start, or the plan would cause data loss, a security hole or a broken release.
 - major: a real defect in the design that must be fixed before the affected step.
 - minor: worth fixing, does not block.
 - nit: wording, style.
+Match severity to the stakes the brief and the code show: a local single-user tool is not a multi-tenant
+service. Hardening the current code does not do today (e.g. file permissions, hostile filesystems, concurrent
+writers) is minor unless the brief asks for it or the plan makes things worse than today. Each round, raise
+only what you would block a merge for as blocker or major; a plan that is sound with minors left gets "go".
 
 Rules
 - Read only. Do not change the plan or any code, do not commit, push, open PRs, deploy or touch data. Do not

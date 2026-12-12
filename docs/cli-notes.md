@@ -61,3 +61,14 @@ checkout. The core checks the snapshot for changes afterwards and reports them.
   then the read-only settings also `allow` `read_file(*)` and `read_file(/)`, and the adapter treats an empty
   answer (with or without denials) as a failed call, so the retry note names the cause.
 - agy updated itself from 1.5.24 to 1.5.30 during the session; nothing in the adapter had to change.
+
+## Second end-to-end run, after the fix (agy 1.5.30, codex 0.177.3, claude 2.1.332)
+
+- Headless run, planner `claude`, reviewer `agy`, arbiter `codex` with `--confirm-go`: approved after 2 reviews
+  in 9m17s. Both agy reviews answered on the first attempt (`status: SUCCESS`, `denied_actions: null`), nothing
+  changed in the snapshot worktrees. Claude cost about $0.67 for its two planner calls; codex confirmed in 13 s.
+- `self` planner run (the calling agent writes the plan), reviewer `codex`, arbiter `agy`: agy ruled on a
+  dispute (1m44s) and at the round cap (1m41s), both on the first attempt. Codex reviews took about 30 s each.
+- Four agy calls in a row with no empty answers. The earlier failure did not come back, but since it was never
+  reproduced in isolation, the empty-answer check and the retry stay.
+
