@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2026-12-12)
+
+- Skill: triggers on plain requests ("get a second opinion on the plan"), suggests a reviewer other than the
+  calling agent, gives short progress updates and a plain-language final report.
+- Codex marketplace file (`.agents/plugins/marketplace.json`), so Codex installs its own plugin folder.
+- README: install and calling the skill first, FAQ, and a real example run in `examples/todo-tags`.
+
 ## 0.1.0 (2026-12-12)
 
 First release.

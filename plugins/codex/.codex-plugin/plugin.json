@@ -1,6 +1,6 @@
 {
   "name": "agent-tribunal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context.",
   "license": "MIT",
   "keywords": [
