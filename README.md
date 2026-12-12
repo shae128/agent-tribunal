@@ -28,7 +28,8 @@
 ## ⚡ Get started in 2 minutes
 
 **You need:** Node.js 20+, git, and at least two of [Claude Code](https://docs.claude.com/en/docs/claude-code),
-[Codex CLI](https://github.com/openai/codex) and Antigravity CLI, installed and logged in.
+[Codex CLI](https://github.com/openai/codex) and Antigravity CLI, installed and logged in. The agents' command-line
+tools are needed even if you work in their desktop apps: tribunal runs the reviewer and arbiter through them.
 
 **1. Install the `tribunal` command** (once per machine):
 
@@ -37,42 +38,53 @@ npm install -g agent-tribunal
 tribunal doctor        # shows which agents it found
 ```
 
-**2. Add the skill to the agent you work in:**
+**2. Add the skill to the agent you work in**, from its desktop app or its command line (CLI). Either way
+works, and both share the same install:
 
-<table>
-<tr><th width="20%">Agent</th><th>Install the plugin</th></tr>
-<tr><td><img src="https://img.shields.io/badge/Claude_Code-d97706" alt="Claude Code"></td>
-<td>In Claude Code, type:
+<img src="https://img.shields.io/badge/Claude_Code-d97706" alt="Claude Code">
 
-```text
-/plugin install agent-tribunal --marketplace shae128/agent-tribunal
-```
-</td></tr>
-<tr><td><img src="https://img.shields.io/badge/Codex-10b981" alt="Codex"></td>
-<td>In your terminal:
+- 🖥️ **Desktop app:** Settings → **Plugins** → **Add** → add marketplace, enter `shae128/agent-tribunal`, then
+  install **Agent tribunal**. (Typing `/plugin` in the app opens this same window.)
+- ⌨️ **CLI:** inside Claude Code, type
 
-```bash
-codex plugin marketplace add shae128/agent-tribunal
-codex plugin add agent-tribunal@agent-tribunal
-```
-</td></tr>
-<tr><td><img src="https://img.shields.io/badge/Antigravity-6366f1" alt="Antigravity"></td>
-<td>In your terminal:
+  ```text
+  /plugin install agent-tribunal --marketplace shae128/agent-tribunal
+  ```
 
-```bash
-git clone https://github.com/shae128/agent-tribunal
-agy plugin install ./agent-tribunal/plugins/agy
-```
-</td></tr>
-</table>
+  or from your shell: `claude plugin marketplace add shae128/agent-tribunal`, then
+  `claude plugin install agent-tribunal@agent-tribunal`.
+
+<img src="https://img.shields.io/badge/Codex-10b981" alt="Codex">
+
+- ⌨️ **CLI:**
+
+  ```bash
+  codex plugin marketplace add shae128/agent-tribunal
+  codex plugin add agent-tribunal@agent-tribunal
+  ```
+
+- 🖥️ **Desktop app** (the ChatGPT app): it has no button to add your own GitHub marketplace, so run the two
+  commands above once. The app uses the same Codex settings as the CLI, so the skill is then available there too.
+
+<img src="https://img.shields.io/badge/Antigravity-6366f1" alt="Antigravity">
+
+- ⌨️ **CLI:**
+
+  ```bash
+  agy plugin install https://github.com/shae128/agent-tribunal/tree/main/plugins/agy
+  ```
+
+- 🖥️ **Desktop app:** its Plugins page installs from Google's marketplace only, so run the command above once.
+  The plugin then shows up in the app under **Plugins → Installed**, and in the Antigravity IDE.
 
 **3. Start a new session** in that agent, so it loads the skill. That's it.
 
 ## 💬 Call it from your agent
 
-Open your project in the agent and either call the skill by name or just ask in plain words:
+Open your project in the agent and either call the skill by name or just ask in plain words. In the Claude app,
+use the **Code** tab: the skill runs commands on your computer, so it needs a local session.
 
-| Agent | Call it directly | Or just say |
+| Agent | Call it directly (app and CLI) | Or just say |
 |---|---|---|
 | **Claude Code** | `/agent-tribunal:tribunal plan rate limiting for the API` | *"Plan rate limiting with tribunal"* |
 | **Codex** | type `$`, pick **agent-tribunal:tribunal**, then your request | *"Use tribunal to plan rate limiting"* |
