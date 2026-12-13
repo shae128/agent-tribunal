@@ -102,8 +102,10 @@ plan, what each review found, and the business questions only you can answer.
 - *"Plan how to add dark mode. Keep it small; ask me before anything that changes the database."*
 
 > [!TIP]
-> **No code is changed.** tribunal only writes and commits Markdown files in `docs/plans/<topic>/`, and it never
-> pushes. Every reviewer and arbiter runs read-only.
+> tribunal does not implement the feature: it writes and may commit plan Markdown files in `docs/plans/<topic>/`,
+> and it never pushes. Claude and Codex reviewer calls are configured read-only. Antigravity denies its direct
+> file-write tool and runs in a disposable Git snapshot, but its CLI can still run shell commands; this is not
+> an operating-system sandbox, so use it only with repositories and prompts you trust.
 
 ## 👀 See a real result
 

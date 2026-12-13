@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { assertNoSymlinkPath } from '../paths.js';
 
 // Antigravity CLI: `agy -p="<prompt>"`. It has no stdin prompt, so the full prompt goes in a file and the
 // argument tells it to read that file. It has no read-only mode that keeps the shell (see docs/cli-notes.md),
@@ -17,6 +18,7 @@ export const READ_ONLY_SETTINGS = {
 
 export function buildInvocation({ prompt, access, model, extraArgs = [], runDir, callId = 'call', timeoutMs }) {
   const promptFile = join(runDir, `${callId}.prompt.md`);
+  assertNoSymlinkPath(runDir, promptFile);
   writeFileSync(promptFile, prompt);
   const short = `Your full instructions are in the file ${promptFile}. Read that whole file first, then follow it exactly. ` +
     'Your final answer must be only what those instructions ask for.';
@@ -47,7 +49,11 @@ export function parseResult({ code, stdout, stderr }) {
       : 'empty answer';
     return { ok: false, error: `agy: ${why}: ${tail(stderr)}` };
   }
-  return { ok: true, text, usage: { conversationId: data.conversation_id, denied, ...data.usage } };
+  return {
+    ok: true,
+    text,
+    usage: { conversationId: data.conversation_id, denied, ...data.usage },
+  };
 }
 
 const tail = (s) => String(s).trim().slice(-500);

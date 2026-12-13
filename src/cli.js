@@ -3,7 +3,7 @@ import { resolve, relative } from 'node:path';
 import { loadConfig, validateConfig, ROLES } from './config.js';
 import { AGENT_NAMES, detect } from './adapters/index.js';
 import * as git from './git.js';
-import { initTopic, run, answerQuestion, describe, topicPaths, loadState, TribunalError, EXIT } from './loop.js';
+import { initTopic, run, answerQuestion, describe, topicPaths, loadState, validTopic, TribunalError, EXIT } from './loop.js';
 
 const HELP = `tribunal: plan → review → revise across different coding agents
 
@@ -74,9 +74,12 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
   }
 
   if (!topic) throw new TribunalError(`"${cmd}" needs a topic. See tribunal --help.`, EXIT.usage);
+  if (!validTopic(topic)) throw new TribunalError(`Topic "${topic}" must be letters, digits, ".", "_" or "-".`, EXIT.usage);
 
   if (cmd === 'init') {
     const cfg = loadConfig({ root, flags: configFlags(flags), env });
+    const errors = validateConfig(cfg, AGENT_NAMES);
+    if (errors.length) throw new TribunalError(`Bad configuration:\n  ${errors.join('\n  ')}`, EXIT.usage);
     let brief = flags['brief-text'] || '';
     if (flags.brief) {
       if (!existsSync(flags.brief)) throw new TribunalError(`No such file: ${flags.brief}`, EXIT.usage);
@@ -91,6 +94,8 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
 
   // Everything below works on an existing topic; pin roles and settings from its state unless flags change them.
   const base = loadConfig({ root, env });
+  const baseErrors = validateConfig(base, AGENT_NAMES);
+  if (baseErrors.length) throw new TribunalError(`Bad configuration:\n  ${baseErrors.join('\n  ')}`, EXIT.usage);
   const state = loadState(topicPaths(root, base.plansDir, topic));
   const pinned = state.roles ? Object.fromEntries(Object.entries(state.roles).map(([r, a]) => [r, { agent: a }])) : undefined;
   const cfg = loadConfig({ root, flags: configFlags(flags), pinnedRoles: pinned, pinnedSettings: state.settings, env });

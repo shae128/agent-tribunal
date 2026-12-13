@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runProcess } from '../proc.js';
+import { assertNoSymlinkPath } from '../paths.js';
 import * as claude from './claude.js';
 import * as codex from './codex.js';
 import * as agy from './agy.js';
@@ -21,6 +22,9 @@ export async function runAgent(agentName, opts, { env = process.env } = {}) {
   if (!adapter) return { ok: false, error: `unknown agent "${agentName}" (use ${AGENT_NAMES.join(', ')})` };
   const { runDir, callId = 'call', cwd, timeoutMs } = opts;
   mkdirSync(runDir, { recursive: true });
+  for (const suffix of ['prompt.md', 'stdout.txt', 'stderr.txt', 'argv.json', 'answer.md', 'codex-last.txt']) {
+    assertNoSymlinkPath(runDir, join(runDir, `${callId}.${suffix}`));
+  }
   writeFileSync(join(runDir, `${callId}.prompt.md`), opts.prompt);
   const inv = adapter.buildInvocation(opts);
   const bin = binFor(adapter, env);
