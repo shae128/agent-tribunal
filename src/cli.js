@@ -8,10 +8,14 @@ import {
   initTopic, run, answerQuestion, describe, topicPaths, loadState, validTopic, listTopics, TribunalError, EXIT,
 } from './loop.js';
 import { COMMANDS, COMMAND_FLAGS, TOPIC, mainHelp, commandHelp } from './help.js';
+import {
+  implement, findImplementation, answerInImplementation, implementationLines, implementationLabel,
+} from './implement.js';
 
 export const VERSION = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version;
 
-const VALUE_FLAGS = new Set(['planner', 'reviewer', 'arbiter', 'planner-model', 'reviewer-model', 'arbiter-model', 'max-rounds', 'timeout', 'brief', 'brief-text', 'cwd']);
+const VALUE_FLAGS = new Set(['planner', 'reviewer', 'arbiter', 'planner-model', 'reviewer-model', 'arbiter-model', 'max-rounds', 'timeout', 'brief', 'brief-text', 'cwd',
+  'developer', 'developer-model', 'test', 'setup', 'through']);
 const GLOBAL_FLAGS = new Set(['cwd', 'help', 'version']);
 
 export function parseArgs(argv) {
@@ -36,7 +40,8 @@ export function parseArgs(argv) {
 
 const example = (k) => ({
   planner: 'claude', reviewer: 'agy', arbiter: 'codex', 'max-rounds': '3', timeout: '20', brief: 'brief.md',
-  'brief-text': '"what the plan is for"', cwd: 'path/to/repo',
+  'brief-text': '"what the plan is for"', cwd: 'path/to/repo', developer: 'codex', 'developer-model': '<id>',
+  test: '"npm test"', setup: '"npm ci"', through: '2',
 }[k] ?? '<id>');
 
 /** Levenshtein distance, for "did you mean". */
@@ -129,7 +134,7 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     const near = closest(k, [...COMMAND_FLAGS[cmd], ...GLOBAL_FLAGS]);
     throw new TribunalError(`"tribunal ${cmd}" has no option --${k}.${near ? ` Did you mean --${near}?` : ''} See tribunal ${cmd} --help.`, EXIT.usage);
   }
-  const maxArgs = { init: 1, run: 1, status: 1, doctor: 0, answer: Infinity }[cmd];
+  const maxArgs = { init: 1, run: 1, implement: 1, status: 1, doctor: 0, answer: Infinity }[cmd];
   if (args.length - 1 > maxArgs) {
     const extra = args.slice(1 + maxArgs).join(' ');
     throw new TribunalError(`Too many arguments for "tribunal ${cmd}": ${extra}\nUsage: ${COMMANDS[cmd].usage}${cmd !== 'doctor' ? '\n(Quote text that has spaces.)' : ''}`, EXIT.usage);
@@ -157,7 +162,23 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
   const base = loadConfig({ root, env });
   const baseErrors = validateConfig(base, AGENT_NAMES);
   if (baseErrors.length) throw new TribunalError(`Bad configuration:\n  ${baseErrors.join('\n  ')}`, EXIT.usage);
-  const topics = () => listTopics({ root, cfg: base });
+  // Implementations live on tribunal/<topic> branches in their own worktrees.
+  const implementations = () => {
+    const out = {};
+    if (!isRepo) return out;
+    let list = [];
+    try { list = git.worktrees(root); } catch { return out; }
+    for (const w of list) {
+      const t = w.branch?.startsWith('refs/heads/tribunal/') ? w.branch.slice('refs/heads/tribunal/'.length) : null;
+      if (!t || !validTopic(t)) continue;
+      try {
+        const found = findImplementation({ root, cfg: base, topic: t, git });
+        if (found?.state) out[t] = { found, label: implementationLabel(found), questionsPath: found.paths.questionsPath };
+      } catch { /* not ours */ }
+    }
+    return out;
+  };
+  const topics = () => listTopics({ root, cfg: base, implementations: implementations() });
 
   if (cmd === 'status' && !topic) {
     stdout.write(`Topics in ${relative(root, join(root, base.plansDir)) || '.'}/:\n${topicTable(topics())}\n`);
@@ -188,13 +209,17 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
   // Everything below works on an existing topic; pin roles and settings from its state unless flags change them.
   if (!existsSync(topicPaths(root, base.plansDir, topic).statePath)) throw unknownTopic(topic, root, base.plansDir, topics());
   const state = loadState(topicPaths(root, base.plansDir, topic));
+  if (cmd === 'implement') return runImplement({ root, topic, flags, state, base, env, stdout });
   const pinned = state.roles ? Object.fromEntries(Object.entries(state.roles).map(([r, a]) => [r, { agent: a }])) : undefined;
   const cfg = loadConfig({ root, flags: configFlags(flags), pinnedRoles: pinned, pinnedSettings: state.settings, env });
   const cfgErrors = validateConfig(cfg, AGENT_NAMES);
   if (cfgErrors.length) throw new TribunalError(`Bad configuration:\n  ${cfgErrors.join('\n  ')}`, EXIT.usage);
 
+  const impl = isRepo ? implementations()[topic] : null;
   if (cmd === 'status') {
-    stdout.write(describe({ root, cfg, topic }).text + '\n');
+    let text = describe({ root, cfg, topic, questionsPath: impl?.questionsPath }).text;
+    if (impl) text += '\n' + implementationLines(impl.found).join('\n');
+    stdout.write(text + '\n');
     return EXIT.approved;
   }
   if (cmd === 'answer') {
@@ -202,7 +227,13 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     if (!id || !words.length) {
       throw new TribunalError(`Usage: ${COMMANDS.answer.usage}\nOpen questions are in ${relative(root, topicPaths(root, base.plansDir, topic).questionsPath)}; tribunal status ${topic} lists them.`, EXIT.usage);
     }
-    const q = answerQuestion({ root, cfg, topic, id, answer: words.join(' '), git, isRepo });
+    const answer = words.join(' ');
+    const qi = isRepo ? answerInImplementation({ root, cfg, topic, id, answer, commit: !flags['no-commit'], git }) : null;
+    if (qi) {
+      stdout.write(`${qi.id} answered on ${impl?.found.state.branch ?? `tribunal/${topic}`}. Next: tribunal implement ${topic}\n`);
+      return EXIT.approved;
+    }
+    const q = answerQuestion({ root, cfg, topic, id, answer, git, isRepo });
     stdout.write(`${q.id} answered. Next: tribunal run ${topic}\n`);
     return EXIT.approved;
   }
@@ -212,4 +243,49 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     return code;
   }
   throw new TribunalError(`Unknown command "${cmd}". See tribunal --help.`, EXIT.usage);
+}
+
+const positiveInt = (flag, v) => {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new TribunalError(`--${flag} must be a whole number of at least 1, not "${v}".`, EXIT.usage);
+  return n;
+};
+
+/** tribunal implement: roles come from the implementation once it exists, else from the approved plan. */
+async function runImplement({ root, topic, flags, state, base, env, stdout }) {
+  const found = findImplementation({ root, cfg: base, topic, git });
+  const st = found?.state;
+  const planModel = (r) => {
+    const m = state.settings?.models?.[r];
+    return m && m.agent === state.roles?.[r] ? m.model ?? undefined : undefined;
+  };
+  const pinnedRoles = st
+    ? { reviewer: st.roles.reviewer, arbiter: st.roles.arbiter }
+    : state.roles ? { reviewer: { agent: state.roles.reviewer, model: planModel('reviewer') }, arbiter: { agent: state.roles.arbiter, model: planModel('arbiter') } } : undefined;
+  // The developer: --developer, else the pinned one, else your config, else whoever planned the topic.
+  const pinnedDeveloper = st ? st.roles.developer : base.developer ? undefined : state.roles?.planner ? { agent: state.roles.planner } : undefined;
+  if (flags['no-tests'] && flags.test) throw new TribunalError('Use either --test or --no-tests, not both.', EXIT.usage);
+  const cfg = loadConfig({
+    root, env, pinnedRoles, pinnedDeveloper,
+    flags: {
+      reviewer: flags.reviewer, arbiter: flags.arbiter, reviewerModel: flags['reviewer-model'], arbiterModel: flags['arbiter-model'],
+      developer: flags.developer, developerModel: flags['developer-model'], timeoutMinutes: positiveInt('timeout', flags.timeout),
+    },
+  });
+  if (!cfg.developer) cfg.developer = { agent: 'claude' };
+  const errors = validateConfig(cfg, AGENT_NAMES);
+  if (errors.length) throw new TribunalError(`Bad configuration:\n  ${errors.join('\n  ')}`, EXIT.usage);
+  const opts = {
+    testCommand: typeof flags.test === 'string' ? flags.test : undefined,
+    noTests: Boolean(flags['no-tests']),
+    setupCommand: typeof flags.setup === 'string' ? flags.setup : undefined,
+    allowFailingBaseline: Boolean(flags['allow-failing-baseline']),
+    maxRounds: positiveInt('max-rounds', flags['max-rounds']),
+    through: positiveInt('through', flags.through),
+  };
+  const { code } = await implement({ root, topic, cfg, opts, deps: { env } });
+  const now = findImplementation({ root, cfg: base, topic, git });
+  if (now) stdout.write(implementationLines(now).join('\n') + '\n');
+  return code;
 }

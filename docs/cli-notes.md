@@ -53,6 +53,29 @@ Conclusion for `agy` in read-only roles: deny `write_file` (keeps the honest pat
 reading, and run it in a **disposable snapshot worktree** so a stray shell write cannot touch the user's
 checkout. The core checks the snapshot for changes afterwards and reports them.
 
+## Write mode (the developer in `tribunal implement`)
+
+| CLI | Flags | What it can do headless |
+|---|---|---|
+| claude | `--permission-mode acceptEdits` | edits files; shell commands need a permission it cannot ask for, so it does not run tests (tribunal runs them) |
+| codex | `--sandbox workspace-write` | edits and runs commands inside the working directory; no network by default |
+| agy | `--mode accept-edits` | edits and runs shell commands freely |
+
+Tool allow-lists (`--allowedTools` and the like) stay refused in `extraArgs`, so a repo cannot widen them.
+
+## Project rule files (checked 2026-12-13)
+
+A scratch repo held `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, each with a different codeword; each CLI was asked,
+headless and without tools, which codewords it had been given.
+
+| CLI | Loads by itself |
+|---|---|
+| claude | `CLAUDE.md` (plus the user's `~/.claude/CLAUDE.md`). Not loaded when the repo sits in the system temp folder |
+| codex | `AGENTS.md` |
+| agy | `AGENTS.md` and `GEMINI.md` |
+
+So every tribunal prompt names all of them and tells the agent to read the ones its CLI did not load.
+
 ## Seen in the end-to-end dry run
 
 - `agy` as reviewer, first attempt of both rounds: `status: SUCCESS` with an empty `response` and

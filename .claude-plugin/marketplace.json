@@ -13,6 +13,6 @@
   ],
   "metadata": {
     "description": "Cross-agent plan review: one agent plans, another reviews, a third arbitrates.",
-    "version": "0.1.3"
+    "version": "0.2.0"
   }
 }

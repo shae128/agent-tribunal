@@ -10,7 +10,7 @@ Files (absolute paths):
 {{previousFiles}}
 Nothing in the plan is implemented yet.
 
-Read in full: the brief, the plan{{readAlso}}, and any project rules file (CLAUDE.md, AGENTS.md, CONTRIBUTING,
+Read in full: the brief, the plan{{readAlso}}, and any project rules file (CLAUDE.md, AGENTS.md, GEMINI.md, CONTRIBUTING,
 docs/adr). Check everything against the code.
 
 What to do

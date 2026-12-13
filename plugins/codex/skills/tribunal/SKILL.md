@@ -1,14 +1,14 @@
 ---
 name: tribunal
-description: Plan a feature or change with an independent second opinion. You write the implementation plan, a different coding agent (Claude Code, Codex or Antigravity CLI) reviews it against the code, and the plan is revised until approved, with an arbiter for disputes. Use when the user says "tribunal", "plan X with tribunal", "have codex/claude/antigravity review my plan", "cross-review this plan", "get a second opinion on the plan", "have another AI check this before we build it", or wants a carefully reviewed plan before a risky change.
+description: Plan a feature or change with an independent second opinion. You write the implementation plan, a different coding agent (Claude Code, Codex or Antigravity CLI) reviews it against the code, and the plan is revised until approved, with an arbiter for disputes. Use when the user says "tribunal", "plan X with tribunal", "have codex/claude/antigravity review my plan", "cross-review this plan", "get a second opinion on the plan", "have another AI check this before we build it", or wants a carefully reviewed plan before a risky change. Also builds an approved plan step by step with a different agent reviewing each step's code ("implement the plan with tribunal", "have codex build it and agy review it").
 ---
 
 # tribunal: cross-agent plan review
 
 `tribunal` (npm package `agent-tribunal`) runs a planner, a reviewer and an arbiter, each as a separate headless
 CLI (`claude`, `codex` or `agy`). The files in `docs/plans/<topic>/` are the contract: `brief.md`, `plan.md`,
-`review-N.md`, `decisions.md`, `questions.md`. Git commits record each step (only that folder, never pushed). No
-code is changed: tribunal plans, it does not implement.
+`review-N.md`, `decisions.md`, `questions.md`. Git commits record each step (only that folder, never pushed). The plan
+loop changes no code. Once a plan is approved, `tribunal implement` can build it (section 5).
 
 Check it is installed: `tribunal doctor`. It lists which agent CLIs exist. The plugin brings only this skill,
 not the command: if `tribunal` is not found, ask the user to install it with `npm install -g agent-tribunal`
@@ -78,13 +78,43 @@ Write for someone who may not read code. Keep it short:
 5. **Agents used**: one line from the `agent:` and `cost:` lines of `tribunal status`: each role's agent and
    model. Say "not reported" where the CLI did not report its model; never guess a model, and never turn
    subscription use into a dollar figure.
-6. **Next step**: offer to start implementing step 1 of the plan. Do not start without the user's yes.
+6. **Next step**: offer to build it, either with `tribunal implement` (section 5: another agent writes or
+   reviews each step) or yourself, starting with step 1. Do not start without the user's yes.
+
+## 5. Build the plan (`tribunal implement`)
+
+Only when the user asks to build an approved plan this way. Agree the roles in one question, as in section 1:
+- who develops: an available agent or **you** (`self`); default: whoever planned;
+- who reviews the code: an agent that is **not** the developer;
+- the arbiter, and the test command if the project has no `npm test` (`--test "<cmd>"`, or `--no-tests`);
+- `--setup "<install command>"` when the project needs dependencies installed (`npm ci`, `pip install -e .`):
+  the code is built in a fresh worktree without them.
+
+Tell the user: the code goes to a separate worktree on branch `tribunal/<topic>`; their checkout is not touched;
+nothing is pushed or merged; their checkout must be committed first. Each step is one or more full agent
+sessions plus a test run.
+
+```
+tribunal implement <topic> --developer codex --reviewer agy --arbiter claude --setup "npm ci"
+```
+
+Run it in the background and act on the exit code, as in section 3:
+
+| Exit | What you do |
+|---|---|
+| 4 | your turn as developer: follow the prompt file it prints. Edit code **in the worktree it names**, write the report file it names, do not commit, then run `tribunal implement <topic>` again. |
+| 3 | an owner question is due before the next step: ask the user, record it with `tribunal answer`, run again. |
+| 1 | a precondition failed (plan not approved, uncommitted changes, failing baseline tests): show the message; it says what to do. |
+| 5 | a step got a no-go: report the arbiter's ruling from `impl/decisions.md` on the branch; ask how to go on. |
+| 2 | a step failed: show the error; running again retries the step from its start. |
+| 0 | done (or stopped by `--through`): report the steps built, the main findings, and give the user the `git log` / `git diff` / `git merge` commands it printed. Do not merge or push without the user's yes. |
 
 ## Rules
 
-- Reviewer and arbiter are read-only; only the planner changes the plan, and nobody changes code in this loop.
+- Reviewer and arbiter are read-only; only the planner changes the plan, and nobody changes code in the plan
+  loop. In `tribunal implement` only the developer changes code, and only in the worktree.
 - The planner must not accept findings blindly: check each against the code; reject with file:line evidence.
 - Owner questions (business decisions) go to the user, never answered by an agent.
-- Do not push or open PRs as part of this loop unless the user asks.
+- Do not push, merge or open PRs as part of either loop unless the user asks.
 - If `tribunal` exits 1 with "Bad configuration", show the message: it names the setting to fix (for example an
   `extraArgs` flag that would change an agent's permissions, which tribunal refuses).

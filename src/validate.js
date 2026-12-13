@@ -66,7 +66,10 @@ export function validatePlan(md) {
  * Parse and check review-N.md.
  * openItems: [{ id, severity }] earlier blocker/major findings still open; each needs a status row.
  */
-export function validateReview(md, { round, openItems = [] }) {
+export function validateReview(md, { round, openItems = [], newIdPattern, priorIdPattern, exampleId }) {
+  const newId = newIdPattern ? new RegExp(`^${newIdPattern}$`) : new RegExp(`^F${round}\\.\\d+$`);
+  const priorId = priorIdPattern || 'F\\d+\\.\\d+';
+  const ex = exampleId || `F${round}.1`;
   const errors = [];
   const data = { verdict: null, findings: [], statuses: {}, counts: { blocker: 0, major: 0, minor: 0, nit: 0 } };
   if (!md || !md.trim()) return result(['The review is empty.'], data);
@@ -85,17 +88,19 @@ export function validateReview(md, { round, openItems = [] }) {
   else {
     const heads = [...nf.body.matchAll(/^###\s+(\S+)\s+\[([^\]]+)\]\s*(.*)$/gm)];
     if (heads.length === 0 && !/\bnone\b/i.test(nf.body)) {
-      errors.push('"## New findings" has no findings. Write each as "### F' + round + '.1 [major] Title", or write "none".');
+      errors.push(`"## New findings" has no findings. Write each as "### ${ex} [major] Title", or write "none".`);
     }
     const loose = [...nf.body.matchAll(/^###\s+(?!\S+\s+\[)(.*)$/gm)];
-    for (const l of loose) errors.push(`Finding heading "### ${l[1]}" must look like "### F${round}.1 [major] Title".`);
+    for (const l of loose) errors.push(`Finding heading "### ${l[1]}" must look like "### ${ex} [major] Title".`);
     heads.forEach((h, i) => {
       const [, id, sevRaw, title] = h;
       const severity = sevRaw.trim().toLowerCase();
       const start = h.index + h[0].length;
       const end = i + 1 < heads.length ? heads[i + 1].index : nf.body.length;
       const body = nf.body.slice(start, end);
-      if (!new RegExp(`^F${round}\\.\\d+$`).test(id)) errors.push(`Finding id "${id}" must be F${round}.<number> (e.g. F${round}.1).`);
+      if (!newId.test(id)) {
+        errors.push(newIdPattern ? `Finding id "${id}" must look like ${ex} (numbered from 1).` : `Finding id "${id}" must be F${round}.<number> (e.g. F${round}.1).`);
+      }
       if (!SEVERITIES.includes(severity)) errors.push(`Finding ${id}: severity "${sevRaw}" must be one of ${SEVERITIES.join(', ')}.`);
       if (!/Evidence:/i.test(body)) errors.push(`Finding ${id}: add an "Evidence:" line (file:line or doc).`);
       if (SEVERITIES.includes(severity)) data.counts[severity]++;
@@ -115,7 +120,8 @@ export function validateReview(md, { round, openItems = [] }) {
     if (!st) errors.push('Missing section "## Status of the previous review\'s findings".');
     const body = st ? st.body : '';
     const raw = {};
-    for (const row of body.matchAll(/^\|\s*\**(F\d+\.\d+)\**\s*\|([^|\n]*)\|([^|\n]*)\|/gm)) {
+    const rowRe = new RegExp(`^\\|\\s*\\**(${priorId})\\**\\s*\\|([^|\\n]*)\\|([^|\\n]*)\\|`, 'gm');
+    for (const row of body.matchAll(rowRe)) {
       raw[row[1]] = row[3].replace(/\*/g, '').trim();
       data.statuses[row[1]] = raw[row[1]].toLowerCase().replace(/\s+/g, ' ');
     }
@@ -131,23 +137,25 @@ export function validateReview(md, { round, openItems = [] }) {
 }
 
 /** The planner's block for one review, as appended to decisions.md. */
-export function validateDecisions(md, { round, findings }) {
+export function validateDecisions(md, { round, findings, heading, idPattern = 'F\\d+\\.\\d+', addressedIn = 'plan section' }) {
   const errors = [];
-  const data = { entries: {} };
-  const header = new RegExp(`^##\\s+Decisions on review ${round}\\b`, 'im');
+  const data = { entries: {}, block: '' };
+  const title = heading || `Decisions on review ${round}`;
+  const header = new RegExp(`^##\\s+${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'im');
   const hm = header.exec(md || '');
-  if (!hm) return result([`decisions must contain a heading "## Decisions on review ${round}".`], data);
+  if (!hm) return result([`decisions must contain a heading "## ${title}".`], data);
   const rest = md.slice(hm.index + hm[0].length);
   const nextH2 = rest.search(/^##\s+(?!#)/m);
   const block = nextH2 === -1 ? rest : rest.slice(0, nextH2);
-  const heads = [...block.matchAll(/^###\s+(F\d+\.\d+)\s+(\w+)\s*$/gm)];
+  data.block = `## ${title}${block}`.trim();
+  const heads = [...block.matchAll(new RegExp(`^###\\s+(${idPattern})\\s+(\\w+)\\s*$`, 'gm'))];
   heads.forEach((h, i) => {
     const [, id, verdictRaw] = h;
     const verdict = verdictRaw.toLowerCase();
     const body = block.slice(h.index + h[0].length, i + 1 < heads.length ? heads[i + 1].index : block.length);
     if (!['accepted', 'rejected', 'partly'].includes(verdict)) errors.push(`Decision ${id}: "${verdictRaw}" must be accepted, rejected or partly.`);
     if (!/Evidence:/i.test(body)) errors.push(`Decision ${id}: add an "Evidence:" line (what you checked in the code).`);
-    if (verdict !== 'rejected' && !/Addressed in:/i.test(body)) errors.push(`Decision ${id}: add an "Addressed in:" line (plan section).`);
+    if (verdict !== 'rejected' && !/Addressed in:/i.test(body)) errors.push(`Decision ${id}: add an "Addressed in:" line (${addressedIn}).`);
     data.entries[id] = { verdict, body: body.trim() };
   });
   for (const f of findings) {
@@ -157,10 +165,10 @@ export function validateDecisions(md, { round, findings }) {
 }
 
 /** Arbiter ruling on disputed findings. */
-export function validateRulings(md, { disputed }) {
+export function validateRulings(md, { disputed, idPattern = 'F\\d+\\.\\d+' }) {
   const errors = [];
   const data = { rulings: {} };
-  for (const m of (md || '').matchAll(/^###\s+(F\d+\.\d+)\s+(\w+)\s*$/gm)) data.rulings[m[1]] = m[2].toLowerCase();
+  for (const m of (md || '').matchAll(new RegExp(`^###\\s+(${idPattern})\\s+(\\w+)\\s*$`, 'gm'))) data.rulings[m[1]] = m[2].toLowerCase();
   for (const d of disputed) {
     const r = data.rulings[d.id];
     if (!r) errors.push(`Missing ruling for ${d.id}: add "### ${d.id} uphold" or "### ${d.id} overturn" with a "Reason:" line.`);
@@ -237,4 +245,63 @@ export function mergeQuestions(stored, incoming) {
     byId.set(q.id, { ...q, status: 'open', answer: '' });
   }
   return [...byId.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+}
+
+// ---- implement phase ----
+
+/**
+ * The numbered steps of a plan's rollout section: top-level "1." or "1)" items (column 0), fenced code and
+ * nested lists ignored. Returns [{ n, title, text }].
+ */
+export function parseRolloutSteps(md) {
+  const section = findSection(md || '', 'Rollout');
+  if (!section) return [];
+  const steps = [];
+  let current = null;
+  let inFence = false;
+  for (const line of section.body.split('\n')) {
+    if (/^\s*```/.test(line)) { inFence = !inFence; if (current) current.lines.push(line); continue; }
+    const m = !inFence && /^(\d+)[.)]\s+(.*)$/.exec(line);
+    if (m) {
+      current = { n: Number(m[1]), lines: [m[2]] };
+      steps.push(current);
+    } else if (current) {
+      current.lines.push(line);
+    }
+  }
+  return steps.map((s, i) => {
+    const text = s.lines.join('\n').trim();
+    const title = s.lines[0].replace(/[*_`]/g, '').trim().slice(0, 120);
+    return { n: i + 1, planNumber: s.n, title, text };
+  });
+}
+
+export const DEV_REPORT_SECTIONS = ['Summary', 'Files changed', 'Tests', 'Deviations'];
+
+/**
+ * The developer's report for one turn. kind: develop | revise | amend | finalize. For revise, the report also
+ * carries "## Decisions on step N review R" for every finding of review R (findings).
+ */
+export function validateDevReport(md, { kind, step, reviewRound, findings = [] }) {
+  const errors = [];
+  const data = { decisions: null, deviations: '' };
+  if (!md || !md.trim()) return result(['The report is empty.'], data);
+  for (const s of DEV_REPORT_SECTIONS) {
+    if (!findSection(md, s)) errors.push(`The report has no "## ${s}" section${s === 'Deviations' ? ' (write "none" if there are none)' : ''}.`);
+  }
+  data.deviations = (findSection(md, 'Deviations')?.body || '').trim();
+  if (kind === 'revise' && findings.length) {
+    const d = validateDecisions(md, {
+      heading: `Decisions on step ${step} review ${reviewRound}`, findings, idPattern: 'S\\d+\\.\\d+\\.\\d+', addressedIn: 'what you changed, file:line',
+    });
+    errors.push(...d.errors);
+    data.decisions = d.data;
+  }
+  return result(errors, data);
+}
+
+/** True when a "Deviations" section says something (not empty, not "none"). */
+export function saysSomething(text) {
+  const t = (text || '').replace(/[*_`.\s-]/g, '').toLowerCase();
+  return t !== '' && t !== 'none' && t !== 'nothing' && t !== 'na' && t !== 'n/a';
 }

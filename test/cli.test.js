@@ -153,3 +153,57 @@ test('cli: unknown commands and options suggest the right one; extra words are r
   assert.match(cli(['run', 'x', '-x'], { cwd: fake, fake }).stderr, /Unknown option -x/);
   assert.match(cli(['run', 'x', '--reviewer'], { cwd: fake, fake }).stderr, /--reviewer needs a value, e\.g\. --reviewer agy/);
 });
+
+test('cli: implement builds an approved plan with codex, agy reviews, then status shows it', () => {
+  const repo = gitRepo();
+  const fake = tmp();
+  const devReport = '## Summary\nAdded subtract.\n\n## Files changed\n- sub.js\n\n## Tests\n- none\n\n## Deviations from the plan\nnone\n';
+  writeFileSync(join(fake, 'scenario.json'), JSON.stringify({
+    planner: [plannerAnswer()],
+    reviewer: [review(1), review(1)],
+    developer: [{ write: { 'sub.js': 'export const sub = (a, b) => a - b;\n' }, report: devReport }],
+  }));
+  assert.equal(cli(['init', 'demo', '--brief-text', 'Add subtract'], { cwd: repo, fake }).status, 0);
+  const before = cli(['implement', 'demo'], { cwd: repo, fake });
+  assert.equal(before.status, 1);
+  assert.match(before.stderr, /not approved/);
+  const r = cli(['run', 'demo', '--planner', 'claude', '--reviewer', 'agy', '--arbiter', 'codex'], { cwd: repo, fake });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(readFileSync(join(repo, 'docs/plans/demo/tribunal.json'), 'utf8'), /developer/);
+
+  const im = cli(['implement', 'demo', '--developer', 'codex'], { cwd: repo, fake });
+  assert.equal(im.status, 0, im.stderr);
+  assert.match(im.stderr, /test command: {2}none/);
+  assert.match(im.stdout, /implement: done {3}1\/1 steps done {3}branch tribunal\/demo/);
+  assert.match(im.stdout, /agent: {3}developer codex/);
+  assert.match(im.stderr, /git merge tribunal\/demo/);
+  const calls = readFileSync(join(fake, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const dev = calls.find((c) => c.role === 'developer');
+  assert.equal(dev.flavor, 'codex');
+  assert.ok(dev.args.includes('workspace-write'), 'the developer gets write access');
+  const codeReview = calls.filter((c) => c.role === 'reviewer').at(-1);
+  assert.equal(codeReview.flavor, 'agy');
+  assert.ok(codeReview.args.includes('--settings'), 'the code reviewer stays read-only');
+  assert.match(codeReview.promptHead, /CODE REVIEWER/);
+
+  const list = cli(['status'], { cwd: repo, fake });
+  assert.match(list.stdout, /demo +implemented/);
+  const st = cli(['status', 'demo'], { cwd: repo, fake });
+  assert.match(st.stdout, /implement: done/);
+  assert.match(st.stdout, /worktree: .*demo/);
+});
+
+test('cli: implement help and option checks', () => {
+  const repo = gitRepo();
+  const fake = tmp();
+  const h = cli(['implement', '--help'], { cwd: repo, fake });
+  assert.equal(h.status, 0);
+  assert.match(h.stdout, /tribunal implement <topic> \[options\]/);
+  assert.match(h.stdout, /Nothing is pushed or merged/);
+  const typo = cli(['implement', 'demo', '--develper', 'codex'], { cwd: repo, fake });
+  assert.equal(typo.status, 1);
+  assert.match(typo.stderr, /Did you mean --developer\?/);
+  assert.equal(cli(['init', 'demo', '--brief-text', 'x'], { cwd: repo, fake }).status, 0);
+  const bad = cli(['implement', 'demo', '--through', 'two'], { cwd: repo, fake });
+  assert.equal(bad.status, 1);
+});

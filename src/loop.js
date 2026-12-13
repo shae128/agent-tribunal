@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ADAPTERS, runAgent as defaultRunAgent } from './adapters/index.js';
 import * as defaultGit from './git.js';
-import { settingsOf } from './config.js';
+import { settingsOf, ROLES } from './config.js';
 import { assertNoSymlinkPath, assertSafePath } from './paths.js';
 import { render, retryNote, headlessPlannerContract, selfPlannerContract } from './prompts.js';
 import {
@@ -78,7 +78,7 @@ function saveState(paths, state) {
 
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
-const fmtMs = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s` : `${Math.round(ms / 1000)}s`);
+export const fmtMs = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s` : `${Math.round(ms / 1000)}s`);
 
 // ---------------------------------------------------------------- the loop
 
@@ -109,7 +109,7 @@ export async function run({ root, topic, cfg, deps = {} }) {
   if (read(ctx.paths.briefPath).includes(BRIEF_PLACEHOLDER)) {
     throw new TribunalError(`Write the brief first: ${ctx.paths.briefPath}`, EXIT.usage);
   }
-  ctx.state.roles = Object.fromEntries(Object.entries(cfg.roles).map(([r, v]) => [r, v.agent]));
+  ctx.state.roles = Object.fromEntries(ROLES.map((r) => [r, cfg.roles[r].agent]));
   ctx.state.settings = settingsOf(cfg);
   ctx.seq = ctx.state.history.length;
 
@@ -172,7 +172,7 @@ function commit(ctx, message) {
 /**
  * Run one role headless with one retry. buildPrompt(paths, retry) → prompt; validate(text) → { ok, errors, data }.
  */
-async function callRole(ctx, role, step, buildPrompt, validate) {
+export async function callRole(ctx, role, step, buildPrompt, validate) {
   const roleCfg = ctx.cfg.roles[role];
   const agent = roleCfg.agent;
   const adapter = ADAPTERS[agent];
@@ -540,23 +540,26 @@ export function answerQuestion({ root, cfg, topic, id, answer, git = defaultGit,
 }
 
 /** One line per role: agent, model and where that model name came from, calls, time; then any reported cost. */
-export function agentUsageLines(s) {
+export function agentUsageLines(s, roles = ROLES) {
   const lines = [];
-  for (const role of ['planner', 'reviewer', 'arbiter']) {
-    const agent = s.roles?.[role];
-    const calls = s.history.filter((h) => h.role === role && h.agent === agent);
+  const width = Math.max(...roles.map((r) => r.length));
+  for (const role of roles) {
+    // A role is an agent name (plan state) or { agent, model } (implementation state).
+    const entry = s.roles?.[role];
+    const agent = typeof entry === 'string' ? entry : entry?.agent;
+    const calls = (s.history || []).filter((h) => h.role === role && h.agent === agent);
     if (!agent || (!calls.length && agent !== 'self')) continue;
-    if (agent === 'self') { lines.push(`agent:   ${role.padEnd(8)} self (the calling agent)`); continue; }
+    if (agent === 'self') { lines.push(`agent:   ${role.padEnd(width)} self (the calling agent)`); continue; }
     const last = [...calls].reverse().find((h) => h.modelSource === MODEL_SOURCE.reported)
       ?? [...calls].reverse().find((h) => h.model) ?? calls.at(-1);
-    const pinned = s.settings?.models?.[role];
+    const pinned = typeof entry === 'object' ? entry : s.settings?.models?.[role];
     const model = last?.model
       ? `${last.model} (${last.modelSource})`
       : pinned?.model && pinned.agent === agent ? `${pinned.model} (requested)` : 'CLI default, not reported';
     const ms = calls.reduce((sum, h) => sum + (h.ms ?? 0), 0);
-    lines.push(`agent:   ${role.padEnd(8)} ${agent}  model: ${model}  calls: ${calls.length}  time: ${fmtMs(ms)}`);
+    lines.push(`agent:   ${role.padEnd(width)} ${agent}  model: ${model}  calls: ${calls.length}  time: ${fmtMs(ms)}`);
   }
-  const priced = s.history.filter((h) => Number.isFinite(h.usage?.costUsd));
+  const priced = (s.history || []).filter((h) => Number.isFinite(h.usage?.costUsd));
   if (priced.length) {
     const total = priced.reduce((sum, h) => sum + h.usage.costUsd, 0);
     const who = [...new Set(priced.map((h) => h.agent))].join(', ');
@@ -565,11 +568,12 @@ export function agentUsageLines(s) {
   return lines;
 }
 
-export function describe({ root, cfg, topic }) {
+export function describe({ root, cfg, topic, questionsPath }) {
   const p = topicPaths(root, cfg.plansDir, topic);
   assertSafeTopicPaths(root, p);
   const s = loadState(p);
-  const qs = parseQuestions(read(p.questionsPath));
+  // During an implementation the owner's answers live on the implementation branch.
+  const qs = parseQuestions(read(questionsPath || p.questionsPath));
   const lines = [
     `topic:   ${topic}  (${relative(root, p.topicDir)})`,
     `status:  ${s.status}   next: ${s.next}   plan revision: ${s.round}`,
@@ -592,7 +596,7 @@ export function describe({ root, cfg, topic }) {
 }
 
 /** Every topic under plansDir that has a tribunal.json, with its status. */
-export function listTopics({ root, cfg }) {
+export function listTopics({ root, cfg, implementations = {} }) {
   const dir = join(root, cfg.plansDir);
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
@@ -602,8 +606,9 @@ export function listTopics({ root, cfg }) {
       if (!existsSync(p.statePath)) return null;
       try {
         const s = JSON.parse(readFileSync(p.statePath, 'utf8'));
-        const open = parseQuestions(read(p.questionsPath)).filter((q) => q.status === 'open').length;
-        return { topic: e.name, status: s.status, next: s.next, round: s.round, reviews: Object.keys(s.reviews || {}).length, openQuestions: open };
+        const impl = implementations[e.name];
+        const open = parseQuestions(read(impl?.questionsPath || p.questionsPath)).filter((q) => q.status === 'open').length;
+        return { topic: e.name, status: impl?.label || s.status, next: s.next, round: s.round, reviews: Object.keys(s.reviews || {}).length, openQuestions: open };
       } catch {
         return { topic: e.name, status: 'unreadable' };
       }

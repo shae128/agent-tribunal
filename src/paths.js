@@ -8,7 +8,7 @@ const inside = (base, path) => {
 };
 
 /** realpath of the deepest part of `path` that exists, with the missing rest appended. */
-function realpathOfExisting(path) {
+export function realpathOfExisting(path) {
   let head = resolve(path);
   const tail = [];
   for (;;) {

@@ -2,7 +2,8 @@
 // A stand-in for claude / codex / agy in tests. Usage: fake-cli.mjs <flavor> <real CLI args…>
 // FAKE_DIR holds scenario.json ({ planner: [...], reviewer: [...], arbiter: [...] }, answers served in order)
 // and receives calls.jsonl (one line per call: flavor, argv, role, cwd). An answer may be
-// { "fail": "message" } to simulate a CLI error, or { "sleep": ms } to simulate a hang.
+// { "fail": "message" } to simulate a CLI error, or { "sleep": ms } to simulate a hang. A developer answer may be
+// { "write": { "file": "content" }, "report": "…" }: the files are written in the working directory first.
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,7 +24,8 @@ if (flavor === 'agy') {
 }
 const role = /You are the PLANNER/.test(prompt) ? 'planner'
   : /You are the ARBITER/.test(prompt) ? 'arbiter'
-  : /You are the REVIEWER/.test(prompt) ? 'reviewer' : 'unknown';
+  : /You are the DEVELOPER/.test(prompt) ? 'developer'
+  : /You are the (CODE )?REVIEWER/.test(prompt) ? 'reviewer' : 'unknown';
 
 const scenario = JSON.parse(readFileSync(join(dir, 'scenario.json'), 'utf8'));
 const counterFile = join(dir, 'counters.json');
@@ -38,6 +40,10 @@ if (answer === undefined) answer = { fail: `no scripted answer for ${role} #${n}
 if (answer && answer.sleep) {
   await new Promise((r) => setTimeout(r, answer.sleep));
   answer = 'late';
+}
+if (answer && answer.write) {
+  for (const [f, c] of Object.entries(answer.write)) writeFileSync(join(process.cwd(), f), c);
+  answer = answer.report;
 }
 const failed = typeof answer === 'object' && answer.fail;
 const text = failed ? '' : String(answer);

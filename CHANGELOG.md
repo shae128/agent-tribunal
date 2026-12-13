@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0 (2026-12-13)
+
+New: `tribunal implement <topic>` builds an approved plan step by step.
+- One rollout step at a time: a developer agent (`--developer claude|codex|agy|self`) writes the code, tribunal
+  runs the tests and commits, and a different agent reviews the step's diff against the plan and the project's
+  rules. Revise rounds, disputes, the arbiter and owner questions work as in the plan loop.
+- The code goes to its own git worktree on branch `tribunal/<topic>`; the user's checkout is never touched and
+  nothing is pushed or merged. Every change and every report, test log, review and ruling is a commit on that
+  branch (`docs/plans/<topic>/impl/`).
+- Tests gate every step (`--test`, default `npm test`); `--setup` installs dependencies in the new worktree; a
+  failing baseline stops before anything is built.
+- Resumable after Ctrl-C or a crash: an interrupted developer turn is rolled back and redone.
+- `tribunal status` shows the build; `tribunal answer` during a build commits on its branch.
+- Designed with tribunal: three review rounds by Antigravity, one arbiter ruling by Codex
+  (docs/plans/implement-phase/).
+
+Also: every prompt now names `GEMINI.md` among the project rule files (each CLI loads only its own).
+
 ## 0.1.3 (2026-12-13)
 
 Command line:

@@ -16,6 +16,8 @@ export const DEFAULTS = {
   timeoutMinutes: 20,
   commit: true,
   finalTouchUp: true,
+  // The implement phase (tribunal implement). The developer is not a plan role: it lives in cfg.developer.
+  implement: { testCommand: null, setupCommand: null, maxRounds: 2, worktreeDir: null },
 };
 
 export function userConfigPath(env = process.env) {
@@ -43,10 +45,12 @@ function merge(a, b) {
 /**
  * defaults < user config < repo .tribunal.json < pinned roles and settings from state < command-line flags.
  * flags: { planner, reviewer, arbiter, plannerModel, reviewerModel, arbiterModel, maxRounds, confirmGo, commit,
- *   timeoutMinutes }
+ *   timeoutMinutes, developer, developerModel }
+ * pinnedDeveloper: { agent, model } kept by an implementation, layered like a pinned role.
  */
-export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env = process.env }) {
+export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, pinnedDeveloper, env = process.env }) {
   let cfg = structuredClone(DEFAULTS);
+  cfg.warnings = [];
   // Each layer may change a role's agent. A model and extraArgs belong to the agent they were set for, so a layer
   // that switches the agent without naming them drops the old ones (a Claude model id must never reach agy).
   const layer = (roles) => {
@@ -63,12 +67,35 @@ export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env 
       cfg.roles[r] = next;
     }
   };
-  for (const file of [userConfigPath(env), join(root, '.tribunal.json')]) {
-    const { roles, ...rest } = readJson(file);
+  // The developer follows the same rule: switching its agent drops the old agent's model and extraArgs.
+  const layerDeveloper = (d) => {
+    const v = typeof d === 'string' ? { agent: d } : d;
+    if (!v || typeof v !== 'object') return;
+    const next = { ...cfg.developer, ...v };
+    if (v.agent && v.agent !== cfg.developer?.agent) {
+      if (!('model' in v)) delete next.model;
+      if (!('extraArgs' in v)) delete next.extraArgs;
+    }
+    if (next.agent === 'self') { delete next.model; delete next.extraArgs; }
+    cfg.developer = next;
+  };
+  const files = [[userConfigPath(env), 'user'], [join(root, '.tribunal.json'), 'repo']];
+  for (const [file, source] of files) {
+    const { roles, developer, implement, ...rest } = readJson(file);
     cfg = merge(cfg, rest);
     layer(roles);
+    layerDeveloper(developer);
+    if (implement && typeof implement === 'object') {
+      const { worktreeDir, ...imp } = implement;
+      // Where code is written on this machine is the user's call, never a cloned repo's.
+      if (worktreeDir !== undefined && source === 'repo') cfg.warnings.push('.tribunal.json: implement.worktreeDir is ignored (set it in your user config).');
+      else if (worktreeDir !== undefined) imp.worktreeDir = worktreeDir;
+      for (const k of ['testCommand', 'setupCommand']) if (imp[k] != null) cfg.implementSources = { ...cfg.implementSources, [k]: source };
+      cfg.implement = { ...cfg.implement, ...imp };
+    }
   }
   if (pinnedRoles) layer(pinnedRoles);
+  if (pinnedDeveloper) layerDeveloper(pinnedDeveloper);
   if (pinnedSettings) {
     const { maxRounds, confirmGo, timeoutMinutes, commit, models } = pinnedSettings;
     if (maxRounds != null) cfg.maxRounds = maxRounds;
@@ -84,6 +111,9 @@ export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env 
     ...(flags[r] ? { agent: flags[r] } : {}),
     ...(flags[`${r}Model`] !== undefined ? { model: flags[`${r}Model`] } : {}),
   }])));
+  if (flags.developer || flags.developerModel !== undefined) {
+    layerDeveloper({ ...(flags.developer ? { agent: flags.developer } : {}), ...(flags.developerModel !== undefined ? { model: flags.developerModel } : {}) });
+  }
   if (flags.maxRounds != null) cfg.maxRounds = Number(flags.maxRounds);
   if (flags.confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo: Boolean(flags.confirmGo) };
   if (flags.commit != null) cfg.commit = Boolean(flags.commit);
@@ -105,6 +135,21 @@ export function validateConfig(cfg, agentNames) {
     if (model != null && (typeof model !== 'string' || !model.trim())) errors.push(`${r}.model must be a non-empty model name or null.`);
   }
   if (!(cfg.maxRounds >= 1)) errors.push('maxRounds must be at least 1.');
+  if (cfg.developer) {
+    const a = cfg.developer.agent;
+    if (![...agentNames, 'self'].includes(a)) errors.push(`developer: "${a}" is not one of ${[...agentNames, 'self'].join(', ')}.`);
+    errors.push(...extraArgsErrors('developer', a, cfg.developer.extraArgs));
+    const model = cfg.developer.model;
+    if (model != null && (typeof model !== 'string' || !model.trim())) errors.push('developer.model must be a non-empty model name or null.');
+  }
+  const imp = cfg.implement || {};
+  if (!(imp.maxRounds >= 1)) errors.push('implement.maxRounds must be at least 1.');
+  for (const k of ['testCommand', 'setupCommand']) {
+    if (imp[k] != null && (typeof imp[k] !== 'string' || !imp[k].trim())) errors.push(`implement.${k} must be a command string or null.`);
+  }
+  if (imp.worktreeDir != null && (typeof imp.worktreeDir !== 'string' || !isAbsolute(imp.worktreeDir))) {
+    errors.push('implement.worktreeDir must be an absolute folder path or null.');
+  }
   return errors;
 }
 

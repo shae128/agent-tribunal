@@ -6,7 +6,7 @@ Your task: write REVISION 1 of an implementation plan. Nothing is implemented ye
 Repository root (your working directory): {{root}}
 Brief (what the plan is for, read it in full): {{briefPath}}
 
-Before writing, read the brief and the code it points to, plus any project rules file (CLAUDE.md, AGENTS.md,
+Before writing, read the brief and the code it points to, plus any project rules file (CLAUDE.md, AGENTS.md, GEMINI.md,
 CONTRIBUTING, docs/adr). Ground the plan in what the code does today, with file:line references.
 
 The plan is Markdown, starting with a "# <title>" line, with these level-2 sections in this order (titles must

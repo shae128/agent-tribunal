@@ -15,7 +15,7 @@ Roles:
 | planner | plan text (via the core) | writes `plan.md`, verifies each finding against the code, revises |
 | reviewer | no intended repository edits | audits the plan against the code, writes findings with severity and evidence |
 | arbiter | no intended repository edits | rules on disputed findings, decides at the round cap, optionally confirms "go" |
-| developer | yes (later) | implements the approved plan step by step (v2; out of scope for v1) |
+| developer | yes, in its own worktree (`tribunal implement`) | builds the approved plan one rollout step at a time; tribunal tests and commits |
 
 Each role is one of `claude`, `codex`, `agy`. Any combination works, including the same CLI in two roles
 (still separate processes and contexts).
@@ -208,7 +208,70 @@ step, so `run` is resumable after a pause, a failure or Ctrl-C.
 Exit codes: 0 approved, 1 usage error, 2 failed (bad output twice, CLI error, timeout), 3 paused for an owner
 question, 4 paused for a `self` planner turn, 5 ended without approval (arbiter `no-go` at the cap).
 
-## 9. Not in v1
+## 9. Not yet
 
-Developer role (gets the approved plan step by step, one commit per step, reviewer checks each step); ACP
-sessions instead of one-shot processes; parallel reviewers; cost budgets per run.
+ACP sessions instead of one-shot processes; parallel reviewers; cost budgets per run; for the implement phase:
+parallel steps, opening a PR, per-test baseline diffing, re-planning mid-build, a developer tool allow-list.
+
+## 10. Implement phase (`tribunal implement`)
+
+Designed with tribunal itself: the plan, three reviews and the decisions are in
+[plans/implement-phase](plans/implement-phase/).
+
+**Inputs.** An approved topic (`tribunal.json` status `approved` or `approved-by-arbiter`), a clean checkout
+(the plan folder committed), and the numbered items of the plan's rollout section: one item is one **step**.
+
+**Where code is written.** A git worktree outside the repo, by default `<repo-parent>/<repo>.tribunal/<repo>-<topic>`
+(`implement.worktreeDir` in the *user* config changes the parent; a repo's `.tribunal.json` cannot), on a new
+branch `tribunal/<topic>` from the current `HEAD`. The user's checkout is never written. Later runs find the
+worktree with `git worktree list`.
+
+**Roles.** developer (`--developer`, else `developer` in config, else the topic's planner; `self` works as for
+the planner: exit 4 and a prompt file), and the plan's reviewer and arbiter (flags override). The developer runs
+with `access: 'write'` in the worktree (claude `acceptEdits`, codex `workspace-write`, agy `accept-edits`);
+reviewer and arbiter run read-only as in the plan loop (agy in a snapshot of the worktree). Every prompt tells
+the agent to read the project's rule files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `CONTRIBUTING*`, `docs/adr/`,
+nested rule files), because each CLI loads only its own (see cli-notes).
+
+**Per step:**
+
+```
+gate (owner questions "before step N") → develop → tests → commit → review
+review: go, no open blocker/major, tests pass → step done
+review: otherwise, below the round limit       → revise (decisions on every finding) → tests → commit
+                                                  → disputed blocker/major? arbiter → upheld? amend → review
+review: otherwise, at the limit (default 2)    → arbiter: go → done; go + Must change → finalize → done;
+                                                  no-go, or go while tests fail → stop (exit 5)
+```
+
+**Tests.** Tribunal runs the test command itself (`--test`, `implement.testCommand`, else `npm test` when
+`package.json` has a real test script) through a shell in its own process group, killed as a group on timeout.
+On the first run: the optional setup command (`--setup "npm ci"`), then a baseline run. A failing baseline stops
+before anything is built, removes the worktree and branch it just created, and keeps the log under the root
+topic's `.runs/`; `--allow-failing-baseline` starts anyway and then tests do not gate. While tests gate, a
+failing run adds `S<N>.<R>.0 [blocker] Tests fail`, owned by tribunal: not in the reviewer's table, not
+disputable, closed by the next passing run. No approval path (review, arbiter go, finalize) passes failing tests.
+
+**Commits.** Agents never commit. After each developer turn tribunal commits the code (everything outside the
+topic folder) and then the records (`impl/step-N-rR-<kind>-report.md`, `...-tests.txt`); each review, ruling and
+owner answer is its own commit. Every commit carries a trailer `Tribunal: topic=<t> step=N round=R kind=<k>`.
+Nothing is pushed or merged; the end of the run prints the `git log`, `git diff`, `git merge` and
+`git worktree remove` commands.
+
+**State.** `<worktree>/<plansDir>/<topic>/.runs/implement.json`, git-ignored: roles, settings, the steps, the
+expected `HEAD`, the current turn. Because it is ignored it can hold the sha of the last commit, and it is never
+merged, reset or copied into snapshots.
+
+**Safety and recovery.**
+- Before every developer turn, commit and `tribunal answer`: the worktree is on `tribunal/<topic>` and at the
+  expected commit; otherwise exit 2 (tribunal does not repair a branch someone else moved). A crash between a
+  tribunal commit and the state write is recognised by the trailer and adopted.
+- A headless developer turn records `turn: { startHead }` first. A run that finds a turn still set (a crash,
+  Ctrl-C) resets the worktree to `startHead` (`reset --hard`, `clean -fd`; ignored files such as
+  `node_modules` stay) and redoes the turn. A `self` turn waiting for the calling agent is never reset.
+- Retries: a failed or timed-out call is undone and redone; a report that fails the structure check is redone
+  with the code kept; a first round with no code change and no reason is sent back. A developer that touches the
+  plan folder is undone and retried once, then the run stops.
+- `tribunal answer` during an implementation writes the worktree's `questions.md` and commits only that file on
+  the branch; `--no-commit` is refused.
+

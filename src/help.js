@@ -57,11 +57,57 @@ Exit codes
   0 approved   1 usage or config error   2 a step failed twice (run again to retry)
   3 waiting for your answer (see tribunal answer)   4 your turn as planner (self)   5 arbiter said no-go`,
   },
+  implement: {
+    summary: 'build an approved plan step by step, with a code review of every step',
+    usage: 'tribunal implement <topic> [options]',
+    text: `Builds an approved plan one rollout step at a time. For each step a developer agent writes the code,
+tribunal runs your tests and commits, and a different agent reviews that step's code against the plan and
+your project's rules (CLAUDE.md, AGENTS.md, GEMINI.md, CONTRIBUTING). Findings go back to the developer;
+disputes and the round limit go to the arbiter, as for plans. Run it again to resume: it continues where it
+stopped.
+
+Where the code goes: a separate git worktree next to your repo (<repo>.tribunal/<repo>-<topic>) on its own
+branch, tribunal/<topic>. Your checkout and your branches are never touched. Every change is a commit on that
+branch, together with the record of the build (reports, test logs, reviews, decisions) under
+docs/plans/<topic>/impl/. Nothing is pushed or merged: at the end you look at the branch and merge it yourself.
+
+Before it starts: the plan must be approved, and your checkout committed (the branch starts from your last
+commit). If the tests already fail, it stops and says how to go on.
+
+Roles (agents: claude, codex, agy)
+  --developer A          who writes the code: claude, codex, agy, or self (you, or the agent you are
+                         talking to; exit 4 when it is your turn). Default: whoever planned the topic
+  --reviewer A           who reviews each step's code (default: the plan's reviewer; pick a different
+                         agent than the developer)
+  --arbiter A            who settles disputes and decides at the round limit (default: the plan's arbiter)
+  --developer-model ID, --reviewer-model ID, --arbiter-model ID
+
+Tests
+  --test "<command>"     the test command (default: "npm test" when package.json has a test script)
+  --no-tests             run no tests (steps are then not gated on tests)
+  --setup "<command>"    run once in the new worktree before the first test, e.g. --setup "npm ci"
+  --allow-failing-baseline  start even if the tests fail before any change (they then do not gate steps)
+
+Loop
+  --max-rounds N         review rounds per step before the arbiter decides (default 2)
+  --through N            stop after step N; run again to continue
+  --timeout MIN          time limit per agent call and per test run (default 20)
+
+Examples
+  tribunal implement billing-retries --developer codex --reviewer agy --arbiter claude
+  tribunal implement billing-retries --setup "npm ci" --through 1
+  tribunal implement billing-retries                 (resume)
+
+Exit codes
+  0 done (or stopped by --through)   1 usage, config or a precondition   2 a step failed (run again to retry)
+  3 waiting for your answer (tribunal answer)   4 your turn as developer (self)   5 a step got a no-go`,
+  },
   status: {
     summary: 'show where a topic stands (no topic: list all topics)',
     usage: 'tribunal status [<topic>]',
     text: `With a topic: its status, the round, which agent and model plays each role, each review's
-verdict and counts, open findings and open questions.
+verdict and counts, open findings and open questions; and, once "tribunal implement" started, which step it
+is on.
 Without a topic: every topic in this repo with its status.
 
 Examples
@@ -73,7 +119,8 @@ Examples
     usage: 'tribunal answer <topic> <question-id> "<answer>"',
     text: `Some decisions are yours, not the agents' (business rules, scope, trade-offs). The planner lists them
 in docs/plans/<topic>/questions.md as Q1, Q2, ... with a recommended answer. When one blocks the plan, "tribunal
-run" stops with exit 3; answer it here, then run again.
+run" stops with exit 3; answer it here, then run again. During "tribunal implement" a question marked
+"before step N" pauses the build before step N; the answer is then committed on the implementation branch.
 
 Example
   tribunal answer billing-retries Q1 "Yes, retry at most 3 times, then email the customer"
@@ -97,7 +144,7 @@ Usage
   tribunal <command> --help       help for one command
 
 Commands
-${Object.entries(COMMANDS).map(([name, c]) => `  ${pad(name, 9)}${c.summary}`).join('\n')}
+${Object.entries(COMMANDS).map(([name, c]) => `  ${pad(name, 11)}${c.summary}`).join('\n')}
 
 What is a topic?
 ${TOPIC.replace(/^/gm, '  ')}
@@ -107,6 +154,7 @@ Quick start
   tribunal init billing-retries --brief-text "Retry failed card payments up to 3 times with backoff"
   tribunal run billing-retries --planner claude --reviewer agy --arbiter codex
   tribunal status billing-retries
+  tribunal implement billing-retries --developer codex --reviewer agy   (once the plan is approved)
 
 Options for every command
   --cwd <dir>       work in this folder (default: the current one; its git root if it is in a repo)
@@ -136,6 +184,8 @@ export const COMMAND_FLAGS = {
   init: ['brief', 'brief-text', 'no-commit'],
   run: ['planner', 'reviewer', 'arbiter', 'planner-model', 'reviewer-model', 'arbiter-model', 'max-rounds',
     'confirm-go', 'timeout', 'no-commit'],
+  implement: ['developer', 'reviewer', 'arbiter', 'developer-model', 'reviewer-model', 'arbiter-model', 'test',
+    'no-tests', 'setup', 'allow-failing-baseline', 'max-rounds', 'through', 'timeout'],
   status: [],
   answer: ['no-commit'],
   doctor: [],

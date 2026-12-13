@@ -279,6 +279,45 @@ docs/plans/billing-retries/
 Agents never write these files themselves: each one returns text, `tribunal` checks its structure and writes the
 file.
 
+## 🔨 Build the plan
+
+Once a plan is approved, `tribunal implement` builds it, one rollout step at a time, with the same idea: one
+agent writes the code, a **different** agent reviews it.
+
+```bash
+tribunal implement billing-retries --developer codex --reviewer agy --arbiter claude --setup "npm ci"
+```
+
+For each step:
+1. The **developer** writes the code for that step only.
+2. Tribunal runs your tests and commits.
+3. The **reviewer** reads that step's diff against the plan and your project's rules.
+4. Findings go back to the developer, who fixes them or rejects them with evidence; the **arbiter** settles
+   disputes and decides at the round limit (2 per step by default).
+
+Failing tests always block a step. A question marked "before step N" pauses the build before step N.
+
+**Where the code goes.** Into a separate git worktree next to your repo (`<repo>.tribunal/<repo>-<topic>`), on its
+own branch, `tribunal/<topic>`. Your checkout and branches are never touched, and nothing is pushed or merged.
+
+**Your project's rules.** Each CLI loads only its own rules file (Claude Code `CLAUDE.md`, Codex `AGENTS.md`,
+Antigravity `AGENTS.md` and `GEMINI.md`), so every prompt tells the agents to read all of them, plus
+`CONTRIBUTING` and `docs/adr`.
+
+**What ends up in git.** Every change is a commit on `tribunal/<topic>`, and the full record sits next to it in
+`docs/plans/<topic>/impl/`: the developer's report and test log for every round, every review, every decision
+and ruling. When you merge and push, all of it goes to GitHub with the code.
+
+```bash
+git log --oneline main..tribunal/billing-retries    # what was built, step by step
+git diff main...tribunal/billing-retries            # the whole change
+git merge tribunal/billing-retries                  # take it (then push as usual)
+git worktree remove ../myrepo.tribunal/myrepo-billing-retries
+```
+
+`--through 2` stops after step 2; run it again to continue. `--developer self` lets the agent you are talking
+to write the code (tribunal stops with exit 4 when it is its turn). `tribunal implement --help` lists everything.
+
 ## 🧭 How the loop decides
 
 | Topic | Rule |
@@ -454,11 +493,12 @@ Background: [docs/origin.md](docs/origin.md) · [Changelog](CHANGELOG.md)
 
 ## 🗺️ Roadmap
 
-- [ ] A developer role that implements the approved plan step by step, with a review per step
+- [x] A developer role that implements the approved plan step by step, with a review per step (`tribunal implement`, 0.2)
+- [ ] Open a pull request at the end of `tribunal implement` (opt-in)
 - [ ] ACP sessions instead of one-shot processes
 - [ ] Several reviewers in parallel
 
-> **Status: v0.1, early.** Tested end to end on small repos: Claude Code as planner, Codex and Antigravity as
+> **Status: v0.2, early.** Tested end to end on small repos: Claude Code as planner, Codex and Antigravity as
 > both reviewer and arbiter. Expect rough edges on large codebases; issues and reports from real runs are welcome.
 
 ## 📄 License
