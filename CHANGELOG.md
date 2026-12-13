@@ -1,11 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-13)
 
-- Add per-role model flags and record configured/reported model and provider usage metadata per agent call.
-- Keep the configured role defaults when invoking the skill; ask about roles only when configuration is invalid
-  or the user explicitly requests a choice.
-- Clarify that CLI defaults may not expose the effective model and that subscription quota is not a dollar cost.
+Safety (from PR #2, then adjusted):
+- A repo's `.tribunal.json` can no longer loosen an agent's permissions: `extraArgs` flags that change
+  permissions, tools or the model are refused. Codex `-c` is allowed for reasoning effort, reasoning summary and
+  verbosity only.
+- `plansDir` must be a relative path inside the repo; topic names and config are checked before anything is
+  written; tribunal refuses to write through a symlink from the topic folder down, or to a path a symlink takes
+  out of the repo. A repo whose `docs/` links to another folder in it now works, commits included.
+- Antigravity as reviewer or arbiter needs a git repo (it used to run unisolated with a warning).
+- Configuration and path errors exit 1.
+
+Models (from PR #1, then adjusted):
+- `--planner-model`, `--reviewer-model`, `--arbiter-model`. A topic keeps each model with its agent; switching
+  the role to another CLI drops it.
+- Each call records the model the CLI reported (Claude, Codex), the one requested, or "not reported"
+  (Antigravity). `tribunal status` shows one line per role and Claude's reported cost; subscription use is never
+  priced.
+
+Skill:
+- Still proposes you as planner and a reviewer that is not you, in one question; skips the question when the
+  roles are already named. Always passes the agreed roles on the first run. Offers to resume an existing topic,
+  avoids Antigravity outside git, mentions `--no-commit`, and reports the agents and models used.
+
+Fixes:
+- `loadConfig` no longer writes into the shared defaults (one call could leak into the next in the same process).
 
 ## 0.1.1 (2026-12-12)
 

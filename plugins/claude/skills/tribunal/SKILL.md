@@ -7,7 +7,8 @@ description: Plan a feature or change with an independent second opinion. You wr
 
 `tribunal` (npm package `agent-tribunal`) runs a planner, a reviewer and an arbiter, each as a separate headless
 CLI (`claude`, `codex` or `agy`). The files in `docs/plans/<topic>/` are the contract: `brief.md`, `plan.md`,
-`review-N.md`, `decisions.md`, `questions.md`. Git commits record each step. No code is changed.
+`review-N.md`, `decisions.md`, `questions.md`. Git commits record each step (only that folder, never pushed). No
+code is changed: tribunal plans, it does not implement.
 
 Check it is installed: `tribunal doctor`. It lists which agent CLIs exist. The plugin brings only this skill,
 not the command: if `tribunal` is not found, ask the user to install it with `npm install -g agent-tribunal`
@@ -15,25 +16,24 @@ not the command: if `tribunal` is not found, ask the user to install it with `np
 
 ## 1. Agree the setup with the user
 
-Use the configured role and model defaults without asking the user to select agents on every run. Ask about
-agent/model configuration only when it is missing or invalid. If the user names a role or model, override it
-for this run and leave unspecified roles at their configured defaults. Ask about the topic or missing feature
-requirements only when needed. Do not ask for confirmation of defaults. Use these role rules:
-- the topic: a short folder name you derive from the request, e.g. `billing-retries`;
-- who plans: use the configured planner; when it is `self`, you are the planner and retain this conversation;
+Use what the user already said. If they named the roles (or said "use my defaults"), do not ask: state the
+setup in one line and go. Otherwise ask only for what is missing, in one short question (in your own question
+UI if you have one), with defaults the user can just confirm:
+- the topic: a short folder name you derive from the request, e.g. `billing-retries`. If
+  `docs/plans/<topic>/` already exists, run `tribunal status <topic>` and offer to resume it instead;
+- who plans: **you** (`self`, recommended: you already know the project and this conversation);
 - who reviews: an agent that `tribunal doctor` found and that is **not you** (if you are Claude Code, suggest
   `agy` or `codex`; if you are Codex, suggest `claude` or `agy`; if you are Antigravity, suggest `claude` or
-  `codex`). Independence is the point;
+  `codex`). Independence is the point. In a folder that is not a git repo, do not pick `agy` as reviewer or
+  arbiter: tribunal refuses it there, because it cannot isolate agy's shell;
 - who arbitrates: another available agent, ideally the third one;
-- max review rounds: use configured default (4); use 2 or 3 for a small change when the user asks or config sets it.
+- max review rounds (default 4; 2 or 3 for small changes);
+- a model per role only if the user asks for one (`--reviewer-model <id>` and so on). Otherwise each CLI uses its
+  own default model.
 
-Before starting, report the selected CLI and model for each role. A configured model is a requested model, not
-proof of the model the CLI actually used. If no model is configured or the CLI does not report its effective
-model, label it "CLI default; actual model not reported". Never claim a model or cost that the CLI did not
-confirm. Do not select a high-cost model unless the user or configuration requests it.
-
-Tell the user up front that each review is a full agent session and the whole run usually takes 10 to 30
-minutes.
+Tell the user up front that each review is a full agent session that uses that agent's own quota, and the whole
+run usually takes 10 to 30 minutes. The plan folder is committed on the current branch; if the user does not
+want commits there, add `--no-commit`.
 
 ## 2. Write the brief
 
@@ -44,11 +44,12 @@ plan in the brief.
 ## 3. Run the loop
 
 ```
-tribunal run <topic>
+tribunal run <topic> --planner self --reviewer agy --arbiter codex
 ```
 
-A review or arbiter call can take many minutes and each call consumes that agent's quota. Run the command in the background (or with a long timeout)
-and wait for it to exit; do not kill it early. Then act on the exit code:
+Always pass the three roles you agreed (and `--max-rounds`, `--<role>-model` if set) on the first run; later
+runs of the same topic reuse them. A review or arbiter call can take many minutes. Run the command in the
+background (or with a long timeout) and wait for it to exit; do not kill it early. Then act on the exit code:
 
 | Exit | Meaning | What you do |
 |---|---|---|
@@ -72,8 +73,9 @@ Write for someone who may not read code. Keep it short:
    each.
 4. **Decisions for you**: each open owner question from `questions.md` with its recommended answer, so the
    user can reply "agree" or give their own answer (record it with `tribunal answer`).
-5. **Agent usage**: list the CLI and model/source for each role, plus any cost or usage metadata the CLI
-   reported. State explicitly when a model is an unconfirmed CLI default; do not estimate subscription costs.
+5. **Agents used**: one line from the `agent:` and `cost:` lines of `tribunal status`: each role's agent and
+   model. Say "not reported" where the CLI did not report its model; never guess a model, and never turn
+   subscription use into a dollar figure.
 6. **Next step**: offer to start implementing step 1 of the plan. Do not start without the user's yes.
 
 ## Rules
@@ -82,3 +84,5 @@ Write for someone who may not read code. Keep it short:
 - The planner must not accept findings blindly: check each against the code; reject with file:line evidence.
 - Owner questions (business decisions) go to the user, never answered by an agent.
 - Do not push or open PRs as part of this loop unless the user asks.
+- If `tribunal` exits 1 with "Bad configuration", show the message: it names the setting to fix (for example an
+  `extraArgs` flag that would change an agent's permissions, which tribunal refuses).

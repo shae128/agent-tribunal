@@ -1,6 +1,6 @@
 {
   "name": "agent-tribunal",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Plan, review and revise across different AI coding agents (Claude Code, Codex, Antigravity CLI), each in its own role and context.",
   "type": "module",
   "bin": {

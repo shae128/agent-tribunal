@@ -103,10 +103,9 @@ and the business questions only you can answer.
 - *"Plan how to add dark mode. Keep it small; ask me before anything that changes the database."*
 
 > [!TIP]
-> tribunal does not implement the feature: it writes and may commit plan Markdown files in `docs/plans/<topic>/`,
-> and it never pushes. Claude and Codex reviewer calls are configured read-only. Antigravity denies its direct
-> file-write tool and runs in a disposable Git snapshot, but its CLI can still run shell commands; this is not
-> an operating-system sandbox, so use it only with repositories and prompts you trust.
+> **It plans; it does not code.** tribunal only writes and commits Markdown in `docs/plans/<topic>/`, and never
+> pushes. Claude and Codex review read-only; Antigravity runs in a throwaway git copy of your repo (its shell
+> still runs, so use it on code you trust). [More in the FAQ](#-faq)
 
 ## 👀 See a real result
 
@@ -212,23 +211,21 @@ tribunal init billing-retries --brief-text "Retry failed card payments up to 3 t
 tribunal run billing-retries --planner claude --reviewer agy --arbiter codex
 ```
 
-Choose a model per role when needed. If omitted, the role's CLI default is used; tribunal reports that the
-effective model may be unknown unless the CLI returns it. For example:
+Pick a model per role if you want one; otherwise each CLI uses its own default:
 
 ```bash
-tribunal run billing-retries --planner codex --planner-model <model-id> \
-  --reviewer agy --reviewer-model <model-id> --arbiter claude --arbiter-model <model-id>
+tribunal run billing-retries --reviewer codex --reviewer-model <model-id> --arbiter claude --arbiter-model <model-id>
 ```
-
-The requested model and any usage/cost metadata returned by the CLI are recorded per call in `tribunal.json`.
-Only providers that report monetary cost contribute to the displayed cost total; subscription quota is not
-converted into dollars.
 
 Each call is a full agent session, so a run takes minutes. Check on it at any time:
 
 ```bash
 tribunal status billing-retries
 ```
+
+`status` also shows which model each role used and where that name comes from: **reported** by the CLI
+(Claude, Codex), **requested** by you, or **not reported** (Antigravity does not say which model it used). Only
+Claude reports a dollar cost; subscription use is never turned into one.
 
 ## 🎬 What a run looks like
 
@@ -294,8 +291,14 @@ file.
 <details>
 <summary><b>Will it change my code?</b></summary>
 
-No. It writes Markdown files in `docs/plans/<topic>/` and commits only that folder. Reviewers and arbiters run
-read-only (Antigravity, which has no read-only mode, runs in a throwaway copy of your repo). It never pushes.
+No. It writes Markdown files in `docs/plans/<topic>/` and commits only that folder. It never pushes.
+
+- Claude and Codex review with read-only settings (read tools only; read-only sandbox).
+- Antigravity has no read-only mode. tribunal denies its file-write tool and runs it in a throwaway git copy of
+  your repo, then discards anything it changed there. Its shell still runs, so this protects your repo, not
+  your whole computer: use it on code you trust.
+- A repo's `.tribunal.json` cannot loosen any of this: flags that change permissions, tools or the model are
+  refused.
 
 </details>
 
@@ -336,8 +339,8 @@ no-go, with a list of what must still change.
 <details>
 <summary><b>Does it work without git?</b></summary>
 
-Yes, without commits. Git is strongly recommended: it records every step, and Antigravity needs it for its
-throwaway copy (without git it runs in your folder, and tribunal warns you).
+Yes, without commits, with Claude and Codex as reviewer and arbiter. Antigravity needs git for its throwaway
+copy, so tribunal refuses it as reviewer or arbiter outside a git repo.
 
 </details>
 
@@ -352,12 +355,13 @@ Yes, see [Run it from a terminal](#%EF%B8%8F-run-it-from-a-terminal). A headless
 
 Defaults: planner `claude`, reviewer `agy`, arbiter `codex`, 4 review rounds, 20-minute timeout per call.
 Override them in `~/.config/agent-tribunal/config.json`, in `.tribunal.json` at the repo root, or with flags.
-A topic keeps its roles and settings from its first run, so `tribunal run <topic>` with no flags resumes the
-same way.
+A topic keeps its roles, models and settings from its first run, so `tribunal run <topic>` with no flags resumes
+the same way. Switching a role to another agent drops the model chosen for the old one.
 
 | Flag | |
 |---|---|
 | `--planner`, `--reviewer`, `--arbiter` | `claude`, `codex`, `agy` (planner also `self`) |
+| `--planner-model`, `--reviewer-model`, `--arbiter-model` | a model id for that role's CLI (default: the CLI's own) |
 | `--max-rounds N` | review rounds before the arbiter decides |
 | `--confirm-go` | the arbiter confirms the reviewer's approval |
 | `--no-commit` | do not commit |
@@ -382,6 +386,11 @@ same way.
 }
 ```
 
+`extraArgs` adds flags to a role's CLI, but never ones that change permissions, tools or the model (use
+`"model"` for that). For Codex, `-c` is allowed only for `model_reasoning_effort`, `model_reasoning_summary` and
+`model_verbosity`, e.g. `"extraArgs": ["-c", "model_reasoning_effort=high"]`. `plansDir` must be a relative
+path inside the repo.
+
 </details>
 
 <details>
@@ -390,7 +399,7 @@ same way.
 | Code | Meaning |
 |:---:|---|
 | `0` | approved |
-| `1` | usage error |
+| `1` | usage or configuration error |
 | `2` | a role failed twice; `tribunal run` resumes at that step |
 | `3` | waiting for an owner answer |
 | `4` | waiting for the `self` planner |

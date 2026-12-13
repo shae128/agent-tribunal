@@ -74,6 +74,21 @@ direct file-write tool and runs against a disposable Git snapshot, but its shell
 this isolates repository edits, not arbitrary operating-system side effects. Run it only against trusted code.
 (The planner returns the whole `plan.md` each revision, between file markers; the git diff shows what changed.)
 
+**What tribunal writes, and where.** Every file it writes lives under `<plansDir>/<topic>/`. `plansDir` must be
+a relative path without `..`. A symlink above the topic folder (a repo whose `docs/` links to another folder in
+it) is allowed when its real path stays inside the repo; nothing from the topic folder down may be a symlink.
+Git is given the real path, since it refuses pathspecs through a symlink. These errors exit 1.
+
+**Config the repo cannot loosen.** `extraArgs` may not carry flags that change permissions, tools or the model
+(`--dangerously-*`, `--permission-mode`, `--sandbox`, `--add-dir`, Codex `--profile`/`-p`, `--approve-for-me`,
+…). Codex `-c` is allowed only for `model_reasoning_effort`, `model_reasoning_summary` and `model_verbosity`. The
+model is set with each role's `model` (or `--<role>-model`).
+
+**Models.** A topic keeps each role's model with the agent it was chosen for, so switching the role to another
+CLI drops it. Each call records the model and its source: `reported` (Claude: the `modelUsage` entry that cost
+the most; Codex: the `model:` line of its stderr header), `requested` (configured, not confirmed), or `not
+reported` (Antigravity's JSON has no model). Only Claude reports a dollar cost.
+
 **Git.** If the repo is a git repo and `commit` is on, the core commits only the plan folder after each step:
 `tribunal(<topic>): plan r1 (claude)`, `review 1 (agy)`, `plan r2`, … It never pushes. The commit of each plan
 revision is stored in `tribunal.json`; the next reviewer gets `git diff <prev> <curr> -- plan.md` precomputed in
