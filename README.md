@@ -90,9 +90,10 @@ use the **Code** tab: the skill runs commands on your computer, so it needs a lo
 | **Codex** | type `$`, pick **agent-tribunal:tribunal**, then your request | *"Use tribunal to plan rate limiting"* |
 | **Antigravity** | `/tribunal plan rate limiting for the API` | *"Plan rate limiting with tribunal"* |
 
-The agent asks you a few setup questions (topic name, who reviews, who arbitrates), writes the plan itself,
-and runs the other agents as reviewer and arbiter in the background. When it finishes you get the approved
-plan, what each review found, and the business questions only you can answer.
+The skill uses the configured planner, reviewer, arbiter, and model defaults without asking you to select
+them on every run. You can override any role or model in your request. The planner writes the plan, and the
+other agents review and arbitrate in separate sessions. When it finishes you get the plan, review findings,
+and the business questions only you can answer.
 
 **Things to ask:**
 
@@ -208,6 +209,18 @@ tribunal init billing-retries --brief-text "Retry failed card payments up to 3 t
 # edit docs/plans/billing-retries/brief.md: goal, constraints, key files to read
 tribunal run billing-retries --planner claude --reviewer agy --arbiter codex
 ```
+
+Choose a model per role when needed. If omitted, the role's CLI default is used; tribunal reports that the
+effective model may be unknown unless the CLI returns it. For example:
+
+```bash
+tribunal run billing-retries --planner codex --planner-model <model-id> \
+  --reviewer agy --reviewer-model <model-id> --arbiter claude --arbiter-model <model-id>
+```
+
+The requested model and any usage/cost metadata returned by the CLI are recorded per call in `tribunal.json`.
+Only providers that report monetary cost contribute to the displayed cost total; subscription quota is not
+converted into dollars.
 
 Each call is a full agent session, so a run takes minutes. Check on it at any time:
 

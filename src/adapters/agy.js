@@ -47,7 +47,12 @@ export function parseResult({ code, stdout, stderr }) {
       : 'empty answer';
     return { ok: false, error: `agy: ${why}: ${tail(stderr)}` };
   }
-  return { ok: true, text, usage: { conversationId: data.conversation_id, denied, ...data.usage } };
+  return {
+    ok: true,
+    text,
+    modelReported: typeof data.model === 'string' ? data.model : typeof data.model_id === 'string' ? data.model_id : undefined,
+    usage: { conversationId: data.conversation_id, denied, ...data.usage },
+  };
 }
 
 const tail = (s) => String(s).trim().slice(-500);

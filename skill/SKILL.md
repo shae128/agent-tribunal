@@ -15,15 +15,22 @@ not the command: if `tribunal` is not found, ask the user to install it with `np
 
 ## 1. Agree the setup with the user
 
-Use what the user already said and ask only for the rest, in one short question (in your own question UI if
-you have one). Propose defaults so the user can just confirm:
+Use the configured role and model defaults without asking the user to select agents on every run. Ask about
+agent/model configuration only when it is missing or invalid. If the user names a role or model, override it
+for this run and leave unspecified roles at their configured defaults. Ask about the topic or missing feature
+requirements only when needed. Do not ask for confirmation of defaults. Use these role rules:
 - the topic: a short folder name you derive from the request, e.g. `billing-retries`;
-- who plans: **you** (`self`, recommended: you already know the project and the conversation);
+- who plans: use the configured planner; when it is `self`, you are the planner and retain this conversation;
 - who reviews: an agent that `tribunal doctor` found and that is **not you** (if you are Claude Code, suggest
   `agy` or `codex`; if you are Codex, suggest `claude` or `agy`; if you are Antigravity, suggest `claude` or
   `codex`). Independence is the point;
 - who arbitrates: another available agent, ideally the third one;
-- max review rounds (default 4; 2 or 3 for small changes).
+- max review rounds: use configured default (4); use 2 or 3 for a small change when the user asks or config sets it.
+
+Before starting, report the selected CLI and model for each role. A configured model is a requested model, not
+proof of the model the CLI actually used. If no model is configured or the CLI does not report its effective
+model, label it "CLI default; actual model not reported". Never claim a model or cost that the CLI did not
+confirm. Do not select a high-cost model unless the user or configuration requests it.
 
 Tell the user up front that each review is a full agent session and the whole run usually takes 10 to 30
 minutes.
@@ -37,10 +44,10 @@ plan in the brief.
 ## 3. Run the loop
 
 ```
-tribunal run <topic> --planner self --reviewer agy --arbiter codex
+tribunal run <topic>
 ```
 
-A review or arbiter call can take many minutes. Run the command in the background (or with a long timeout)
+A review or arbiter call can take many minutes and each call consumes that agent's quota. Run the command in the background (or with a long timeout)
 and wait for it to exit; do not kill it early. Then act on the exit code:
 
 | Exit | Meaning | What you do |
@@ -65,7 +72,9 @@ Write for someone who may not read code. Keep it short:
    each.
 4. **Decisions for you**: each open owner question from `questions.md` with its recommended answer, so the
    user can reply "agree" or give their own answer (record it with `tribunal answer`).
-5. **Next step**: offer to start implementing step 1 of the plan. Do not start without the user's yes.
+5. **Agent usage**: list the CLI and model/source for each role, plus any cost or usage metadata the CLI
+   reported. State explicitly when a model is an unconfirmed CLI default; do not estimate subscription costs.
+6. **Next step**: offer to start implementing step 1 of the plan. Do not start without the user's yes.
 
 ## Rules
 

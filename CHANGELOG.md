@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add per-role model flags and record configured/reported model and provider usage metadata per agent call.
+- Keep the configured role defaults when invoking the skill; ask about roles only when configuration is invalid
+  or the user explicitly requests a choice.
+- Clarify that CLI defaults may not expose the effective model and that subscription quota is not a dollar cost.
+
 ## 0.1.1 (2026-12-12)
 
 - Skill: triggers on plain requests ("get a second opinion on the plan"), suggests a reviewer other than the

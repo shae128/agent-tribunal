@@ -10,6 +10,7 @@ const HELP = `tribunal: plan → review → revise across different coding agent
 Usage
   tribunal init <topic> [--brief <file> | --brief-text "<text>"]
   tribunal run <topic> [--planner A] [--reviewer A] [--arbiter A] [--max-rounds N]
+                       [--planner-model MODEL] [--reviewer-model MODEL] [--arbiter-model MODEL]
                        [--confirm-go] [--no-commit] [--timeout MIN]
   tribunal status <topic>
   tribunal answer <topic> <Qid> "<answer>"
@@ -27,7 +28,7 @@ Exit codes: 0 approved, 1 usage, 2 failed, 3 waiting for an owner answer, 4 wait
 
 export function parseArgs(argv) {
   const out = { _: [], flags: {} };
-  const valueFlags = new Set(['planner', 'reviewer', 'arbiter', 'max-rounds', 'timeout', 'brief', 'brief-text', 'cwd']);
+  const valueFlags = new Set(['planner', 'reviewer', 'arbiter', 'planner-model', 'reviewer-model', 'arbiter-model', 'max-rounds', 'timeout', 'brief', 'brief-text', 'cwd']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') out.flags.help = true;
@@ -46,6 +47,7 @@ export function parseArgs(argv) {
 function configFlags(f) {
   return {
     planner: f.planner, reviewer: f.reviewer, arbiter: f.arbiter,
+    plannerModel: f['planner-model'], reviewerModel: f['reviewer-model'], arbiterModel: f['arbiter-model'],
     maxRounds: f['max-rounds'], timeoutMinutes: f.timeout,
     confirmGo: f['confirm-go'] ? true : undefined,
     commit: f['no-commit'] ? false : undefined,
@@ -70,6 +72,7 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     stdout.write(`git     ${isRepo ? `repo at ${root}` : 'not a git repo (no commits, no snapshots)'}\n`);
     const cfg = loadConfig({ root, env });
     stdout.write(`roles   ${ROLES.map((r) => `${r}=${cfg.roles[r].agent}`).join('  ')}\n`);
+    stdout.write(`models  ${ROLES.map((r) => `${r}=${cfg.roles[r].model || 'CLI default (actual model unknown)'}`).join('  ')}\n`);
     return EXIT.approved;
   }
 
@@ -107,8 +110,6 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     return EXIT.approved;
   }
   if (cmd === 'run') {
-    const errors = validateConfig(cfg, AGENT_NAMES);
-    if (errors.length) throw new TribunalError(`Bad configuration:\n  ${errors.join('\n  ')}`, EXIT.usage);
     const { code } = await run({ root, topic, cfg, deps: { env, isRepo } });
     stdout.write(describe({ root, cfg, topic }).text + '\n');
     return code;
