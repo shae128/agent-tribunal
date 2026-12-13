@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 
 export const ROLES = ['planner', 'reviewer', 'arbiter'];
@@ -74,10 +74,26 @@ export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env 
 
 export function validateConfig(cfg, agentNames) {
   const errors = [];
+  if (typeof cfg.plansDir !== 'string' || !cfg.plansDir.trim() || isAbsolute(cfg.plansDir) || cfg.plansDir.split(/[\\/]+/).includes('..')) {
+    errors.push('plansDir must be a non-empty relative path without ".." segments.');
+  }
   for (const r of ROLES) {
     const a = cfg.roles[r]?.agent;
     const allowed = r === 'planner' ? [...agentNames, 'self'] : agentNames;
     if (!allowed.includes(a)) errors.push(`${r}: "${a}" is not one of ${allowed.join(', ')}.`);
+    const extraArgs = cfg.roles[r]?.extraArgs;
+    if (extraArgs != null && (!Array.isArray(extraArgs) || extraArgs.some((arg) => typeof arg !== 'string'))) {
+      errors.push(`${r}.extraArgs must be an array of strings.`);
+    } else if (extraArgs) {
+      const protectedFlags = new Set([
+        '--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--dangerously-bypass-approvals-and-sandbox', '--dangerously-bypass-hook-trust',
+        '--permission-mode', '--tools', '--allowed-tools', '--allowedTools', '--disallowed-tools', '--disallowedTools',
+        '--mcp-config', '--strict-mcp-config', '--sandbox', '-s', '-c', '--config', '--mode', '--settings', '--add-dir',
+        '--remote-control', '--agent', '--agents', '--plugin-dir', '--model', '-m',
+      ]);
+      const unsafe = extraArgs.find((arg) => protectedFlags.has(arg.split('=')[0]));
+      if (unsafe) errors.push(`${r}.extraArgs cannot override model selection, permissions, or tool access (${unsafe}).`);
+    }
   }
   if (!(cfg.maxRounds >= 1)) errors.push('maxRounds must be at least 1.');
   return errors;

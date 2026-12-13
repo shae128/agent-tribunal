@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { ADAPTERS, runAgent as defaultRunAgent } from './adapters/index.js';
 import * as defaultGit from './git.js';
 import { settingsOf } from './config.js';
+import { assertNoSymlinkPath } from './paths.js';
 import { render, retryNote, headlessPlannerContract, selfPlannerContract } from './prompts.js';
 import {
   parseFileBlocks, validatePlan, validateReview, validateDecisions, validateRulings, validateGoRuling,
@@ -39,11 +40,17 @@ export function validTopic(topic) {
   return typeof topic === 'string' && /^[a-z0-9][a-z0-9._-]*$/i.test(topic);
 }
 
+function assertSafeTopicPaths(root, paths) {
+  for (const path of [paths.topicDir, paths.briefPath, paths.planPath, paths.decisionsPath, paths.questionsPath,
+    paths.statePath, paths.runsDir, paths.reviewPath(1)]) assertNoSymlinkPath(root, path);
+}
+
 // ---------------------------------------------------------------- init / state
 
 export function initTopic({ root, cfg, topic, brief, git = defaultGit, isRepo = true }) {
   if (!validTopic(topic)) throw new TribunalError(`Topic "${topic}" must be letters, digits, ".", "_" or "-".`, EXIT.usage);
   const p = topicPaths(root, cfg.plansDir, topic);
+  assertSafeTopicPaths(root, p);
   if (existsSync(p.statePath)) throw new TribunalError(`${relative(root, p.topicDir)} already exists.`, EXIT.usage);
   mkdirSync(p.topicDir, { recursive: true });
   writeFileSync(p.briefPath, brief?.trim() ? brief.trim() + '\n' : `${BRIEF_PLACEHOLDER}\n# Brief: ${topic}\n\nWhat the plan is for, constraints, and the key files and folders to read.\n`);
@@ -88,6 +95,7 @@ export async function run({ root, topic, cfg, deps = {} }) {
     env: deps.env ?? process.env,
     seq: 0,
   };
+  assertSafeTopicPaths(root, ctx.paths);
   ctx.isRepo = deps.isRepo ?? Boolean(ctx.git.repoRoot(root));
   ctx.state = loadState(ctx.paths);
   if (read(ctx.paths.briefPath).includes(BRIEF_PLACEHOLDER)) {
@@ -169,7 +177,7 @@ async function callRole(ctx, role, step, buildPrompt, validate) {
       snap = ctx.git.createSnapshot(ctx.root, ctx.paths.topicDir);
       execRoot = snap.dir;
     } else if (adapter?.needsSnapshot) {
-      ctx.log(`warning: ${agent} has no read-only mode and this is not a git repo, so it runs without a snapshot`);
+      throw new TribunalError(`${agent} reviewer/arbiter requires a Git repository so its workspace can be isolated in a disposable snapshot.`);
     }
     const execPaths = topicPaths(execRoot, ctx.cfg.plansDir, ctx.topic);
     const prompt = buildPrompt(execPaths, retryNote(errors), execRoot);
@@ -296,6 +304,7 @@ function selfPlannerStep(ctx, kind, { withDecisions, findings, template }) {
     });
     mkdirSync(ctx.paths.runsDir, { recursive: true });
     const promptPath = join(ctx.paths.runsDir, `self-${kind}-r${R}.prompt.md`);
+    assertNoSymlinkPath(ctx.paths.runsDir, promptPath);
     writeFileSync(promptPath, prompt);
     s.awaiting = { kind, round: R, promptPath, planHash: hash(read(p.planPath)) };
     s.status = 'your-turn';
@@ -401,6 +410,7 @@ async function reviewStep(ctx) {
   }, (text) => validateReview(text, { round: R, openItems: open }));
 
   const review = result.data;
+  assertNoSymlinkPath(ctx.paths.topicDir, ctx.paths.reviewPath(R));
   writeFileSync(ctx.paths.reviewPath(R), result.text.trim() + '\n');
   commit(ctx, `review ${R} (${result.agent})`);
 
@@ -501,6 +511,7 @@ async function goStep(ctx, kind) {
 
 export function answerQuestion({ root, cfg, topic, id, answer, git = defaultGit, isRepo = true }) {
   const p = topicPaths(root, cfg.plansDir, topic);
+  assertSafeTopicPaths(root, p);
   const qs = parseQuestions(read(p.questionsPath));
   const q = qs.find((x) => x.id === id.toUpperCase());
   if (!q) throw new TribunalError(`No question ${id} in ${p.questionsPath}.`, EXIT.usage);
@@ -515,6 +526,7 @@ export function answerQuestion({ root, cfg, topic, id, answer, git = defaultGit,
 
 export function describe({ root, cfg, topic }) {
   const p = topicPaths(root, cfg.plansDir, topic);
+  assertSafeTopicPaths(root, p);
   const s = loadState(p);
   const qs = parseQuestions(read(p.questionsPath));
   const lines = [

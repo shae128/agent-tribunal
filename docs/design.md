@@ -13,8 +13,8 @@ Roles:
 | Role | Writes? | Job |
 |---|---|---|
 | planner | plan text (via the core) | writes `plan.md`, verifies each finding against the code, revises |
-| reviewer | no | audits the plan against the code, writes findings with severity and evidence |
-| arbiter | no | rules on disputed findings, decides at the round cap, optionally confirms "go" |
+| reviewer | no intended repository edits | audits the plan against the code, writes findings with severity and evidence |
+| arbiter | no intended repository edits | rules on disputed findings, decides at the round cap, optionally confirms "go" |
 | developer | yes (later) | implements the approved plan step by step (v2; out of scope for v1) |
 
 Each role is one of `claude`, `codex`, `agy`. Any combination works, including the same CLI in two roles
@@ -68,10 +68,11 @@ Everything for one plan lives in `<plansDir>/<topic>/`:
 
 The findings map moves out of `plan.md` into `decisions.md`, so the plan the developer gets stays clean.
 
-**Agents never write files directly.** Every role returns text on stdout; the core validates it and writes the
-file. That gives one write path for all three CLIs, lets the core check structure before anything lands, and
-lets reviewer and arbiter run read-only. (The planner returns the whole `plan.md` each revision, between file
-markers; the git diff shows what changed.)
+**Agents never write plan or review files directly.** Every role returns text on stdout; the core validates it
+and writes the file. Claude and Codex reviewer/arbiter calls use read-only CLI controls. Antigravity denies its
+direct file-write tool and runs against a disposable Git snapshot, but its shell can still execute commands;
+this isolates repository edits, not arbitrary operating-system side effects. Run it only against trusted code.
+(The planner returns the whole `plan.md` each revision, between file markers; the git diff shows what changed.)
 
 **Git.** If the repo is a git repo and `commit` is on, the core commits only the plan folder after each step:
 `tribunal(<topic>): plan r1 (claude)`, `review 1 (agy)`, `plan r2`, … It never pushes. The commit of each plan
