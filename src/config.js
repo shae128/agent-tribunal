@@ -47,15 +47,19 @@ function merge(a, b) {
  */
 export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env = process.env }) {
   let cfg = structuredClone(DEFAULTS);
-  // Each layer may change a role's agent. A model belongs to the agent it was set for, so a layer that switches
-  // the agent without naming a model drops the old one (a Claude model id must never reach agy).
+  // Each layer may change a role's agent. A model and extraArgs belong to the agent they were set for, so a layer
+  // that switches the agent without naming them drops the old ones (a Claude model id must never reach agy).
   const layer = (roles) => {
     for (const r of ROLES) {
       const v = typeof roles?.[r] === 'string' ? { agent: roles[r] } : roles?.[r];
       if (!v) continue;
       const next = { ...cfg.roles[r], ...v };
-      if (v.agent && v.agent !== cfg.roles[r].agent && !('model' in v)) delete next.model;
-      if (next.agent === 'self') delete next.model;
+      // The same goes for extraArgs: Claude's --bare would break agy, Codex's -c would break Claude.
+      if (v.agent && v.agent !== cfg.roles[r].agent) {
+        if (!('model' in v)) delete next.model;
+        if (!('extraArgs' in v)) delete next.extraArgs;
+      }
+      if (next.agent === 'self') { delete next.model; delete next.extraArgs; }
       cfg.roles[r] = next;
     }
   };

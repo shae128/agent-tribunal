@@ -61,6 +61,15 @@ test('a model set for one agent never follows the role to another agent, at any 
   assert.equal(loadConfig({ root, flags: { planner: 'self' }, env }).roles.planner.model, undefined, 'self has no model');
 });
 
+test('extraArgs set for one agent do not follow the role to another agent', () => {
+  const root = tmp();
+  writeFileSync(join(root, '.tribunal.json'), JSON.stringify({ roles: { reviewer: { agent: 'claude', extraArgs: ['--bare'] } } }));
+  const env = { HOME: root };
+  assert.deepEqual(loadConfig({ root, env }).roles.reviewer.extraArgs, ['--bare']);
+  assert.equal(loadConfig({ root, flags: { reviewer: 'agy' }, env }).roles.reviewer.extraArgs, undefined);
+  assert.deepEqual(loadConfig({ root, flags: { reviewer: 'claude' }, env }).roles.reviewer.extraArgs, ['--bare'], 'same agent keeps them');
+});
+
 test('config: plansDir must stay inside the repo; a model must be a non-empty name', () => {
   for (const plansDir of ['/abs/plans', '../plans', 'docs/../../x', '']) {
     assert.match(validateConfig({ ...structuredClone(DEFAULTS), plansDir }, AGENTS)[0], /plansDir/, plansDir);

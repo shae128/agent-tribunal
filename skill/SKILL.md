@@ -24,8 +24,8 @@ UI if you have one), with defaults the user can just confirm:
 - who plans: **you** (`self`, recommended: you already know the project and this conversation);
 - who reviews: an agent that `tribunal doctor` found and that is **not you** (if you are Claude Code, suggest
   `agy` or `codex`; if you are Codex, suggest `claude` or `agy`; if you are Antigravity, suggest `claude` or
-  `codex`). Independence is the point. In a folder that is not a git repo, do not pick `agy` as reviewer or
-  arbiter: tribunal refuses it there, because it cannot isolate agy's shell;
+  `codex`). Independence is the point. In a folder that is not a git repo, do not pick `agy` for any role:
+  tribunal refuses it there, because it cannot isolate agy's shell;
 - who arbitrates: another available agent, ideally the third one;
 - max review rounds (default 4; 2 or 3 for small changes);
 - a model per role only if the user asks for one (`--reviewer-model <id>` and so on). Otherwise each CLI uses its

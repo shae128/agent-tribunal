@@ -9,12 +9,13 @@ Safety (from PR #2, then adjusted):
 - `plansDir` must be a relative path inside the repo; topic names and config are checked before anything is
   written; tribunal refuses to write through a symlink from the topic folder down, or to a path a symlink takes
   out of the repo. A repo whose `docs/` links to another folder in it now works, commits included.
-- Antigravity as reviewer or arbiter needs a git repo (it used to run unisolated with a warning).
+- Antigravity needs a git repo in any headless role (it used to run unisolated with a warning); the check runs
+  before any agent is called.
 - Configuration and path errors exit 1.
 
 Models (from PR #1, then adjusted):
-- `--planner-model`, `--reviewer-model`, `--arbiter-model`. A topic keeps each model with its agent; switching
-  the role to another CLI drops it.
+- `--planner-model`, `--reviewer-model`, `--arbiter-model`. A model and `extraArgs` stay with the agent they were
+  set for: switching the role to another CLI, in any config layer or by flag, drops them.
 - Each call records the model the CLI reported (Claude, Codex), the one requested, or "not reported"
   (Antigravity). `tribunal status` shows one line per role and Claude's reported cost; subscription use is never
   priced.

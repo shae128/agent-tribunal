@@ -339,8 +339,8 @@ no-go, with a list of what must still change.
 <details>
 <summary><b>Does it work without git?</b></summary>
 
-Yes, without commits, with Claude and Codex as reviewer and arbiter. Antigravity needs git for its throwaway
-copy, so tribunal refuses it as reviewer or arbiter outside a git repo.
+Yes, without commits, with Claude and Codex in the headless roles. Antigravity needs git for its throwaway
+copy, so outside a git repo tribunal refuses it in any role (before running anything).
 
 </details>
 
@@ -356,7 +356,7 @@ Yes, see [Run it from a terminal](#%EF%B8%8F-run-it-from-a-terminal). A headless
 Defaults: planner `claude`, reviewer `agy`, arbiter `codex`, 4 review rounds, 20-minute timeout per call.
 Override them in `~/.config/agent-tribunal/config.json`, in `.tribunal.json` at the repo root, or with flags.
 A topic keeps its roles, models and settings from its first run, so `tribunal run <topic>` with no flags resumes
-the same way. Switching a role to another agent drops the model chosen for the old one.
+the same way. Switching a role to another agent drops the model and `extraArgs` set for the old one.
 
 | Flag | |
 |---|---|
