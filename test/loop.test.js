@@ -168,13 +168,32 @@ test('run settings are kept in state, and a resume without flags uses them', asy
   const t = setup({ flags: { maxRounds: 2, confirmGo: true, timeoutMinutes: 7 } });
   const agent = scripted({ planner: [plannerAnswer()], reviewer: [review(1)], arbiter: [goRuling('go')] });
   const { state } = await t.go(agent);
-  assert.deepEqual(state.settings, { maxRounds: 2, confirmGo: true, timeoutMinutes: 7, commit: false });
+  const { models, ...rest } = state.settings;
+  assert.deepEqual(rest, { maxRounds: 2, confirmGo: true, timeoutMinutes: 7, commit: false });
+  assert.deepEqual(models.reviewer, { agent: 'codex', model: null });
   const resumed = loadConfig({ root: t.root, flags: {}, pinnedSettings: state.settings, env: { HOME: t.root } });
   assert.equal(resumed.maxRounds, 2);
   assert.equal(resumed.arbiter.confirmGo, true);
   assert.equal(resumed.timeoutMinutes, 7);
   const overridden = loadConfig({ root: t.root, flags: { maxRounds: 5 }, pinnedSettings: state.settings, env: { HOME: t.root } });
   assert.equal(overridden.maxRounds, 5);
+});
+
+test('a role model is kept with its agent on resume, and dropped when the role switches agent', async () => {
+  const t = setup({ flags: { reviewerModel: 'gpt-x', arbiterModel: 'opus-y' } });
+  const seen = [];
+  const agent = scripted({ planner: [plannerAnswer()], reviewer: [review(1)] });
+  const spy = (name, opts) => { seen.push([opts.prompt.match(/REVIEWER|PLANNER/)?.[0], opts.model]); return agent(name, opts); };
+  const { state } = await t.go(spy);
+  assert.ok(seen.some(([role, model]) => role === 'REVIEWER' && model === 'gpt-x'), 'the reviewer got its model');
+  assert.deepEqual(state.settings.models.reviewer, { agent: 'codex', model: 'gpt-x' });
+  const env = { HOME: t.root };
+  const resumed = loadConfig({ root: t.root, flags: {}, pinnedRoles: { reviewer: { agent: 'codex' } }, pinnedSettings: state.settings, env });
+  assert.equal(resumed.roles.reviewer.model, 'gpt-x');
+  const switched = loadConfig({ root: t.root, flags: { reviewer: 'agy' }, pinnedSettings: state.settings, env });
+  assert.equal(switched.roles.reviewer.model, undefined, 'a codex model is not sent to agy');
+  const both = loadConfig({ root: t.root, flags: { reviewer: 'agy', reviewerModel: 'gem' }, pinnedSettings: state.settings, env });
+  assert.equal(both.roles.reviewer.model, 'gem');
 });
 
 test('structure check: one retry with the errors, then success', async () => {

@@ -115,6 +115,8 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     return EXIT.approved;
   }
   if (cmd === 'run') {
+    const errors = validateConfig(cfg, AGENT_NAMES);
+    if (errors.length) throw new TribunalError(`Bad configuration:\n  ${errors.join('\n  ')}`, EXIT.usage);
     const { code } = await run({ root, topic, cfg, deps: { env, isRepo } });
     stdout.write(describe({ root, cfg, topic }).text + '\n');
     return code;

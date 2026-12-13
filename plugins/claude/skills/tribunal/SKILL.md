@@ -15,10 +15,10 @@ not the command: if `tribunal` is not found, ask the user to install it with `np
 
 ## 1. Agree the setup with the user
 
-Use the configured role defaults without asking the user to select agents on every run. Only ask about a role
-when its configuration is missing/invalid or the user explicitly asks to choose. If the user names any role
-or model, override that role for this run and leave unspecified roles at their configured defaults. Do not
-ask for confirmation of defaults:
+Use the configured role and model defaults without asking the user to select agents on every run. Ask about
+agent/model configuration only when it is missing or invalid. If the user names a role or model, override it
+for this run and leave unspecified roles at their configured defaults. Ask about the topic or missing feature
+requirements only when needed. Do not ask for confirmation of defaults. Use these role rules:
 - the topic: a short folder name you derive from the request, e.g. `billing-retries`;
 - who plans: use the configured planner; when it is `self`, you are the planner and retain this conversation;
 - who reviews: an agent that `tribunal doctor` found and that is **not you** (if you are Claude Code, suggest

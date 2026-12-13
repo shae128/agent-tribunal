@@ -4,21 +4,15 @@ import { createHash } from 'node:crypto';
 import { ADAPTERS, runAgent as defaultRunAgent } from './adapters/index.js';
 import * as defaultGit from './git.js';
 import { settingsOf } from './config.js';
-import { assertNoSymlinkPath } from './paths.js';
+import { assertNoSymlinkPath, assertSafePath } from './paths.js';
 import { render, retryNote, headlessPlannerContract, selfPlannerContract } from './prompts.js';
 import {
   parseFileBlocks, validatePlan, validateReview, validateDecisions, validateRulings, validateGoRuling,
   validateQuestions, parseQuestions, mergeQuestions, renderQuestions, SERIOUS, CLOSING_STATUSES,
 } from './validate.js';
 
-export const EXIT = { approved: 0, usage: 1, failed: 2, needsOwner: 3, yourTurn: 4, noGo: 5 };
-
-export class TribunalError extends Error {
-  constructor(message, code = EXIT.failed) {
-    super(message);
-    this.code = code;
-  }
-}
+import { EXIT, TribunalError } from './errors.js';
+export { EXIT, TribunalError };
 
 const BRIEF_PLACEHOLDER = '<!-- tribunal: replace this file with the brief -->';
 
@@ -42,7 +36,7 @@ export function validTopic(topic) {
 
 function assertSafeTopicPaths(root, paths) {
   for (const path of [paths.topicDir, paths.briefPath, paths.planPath, paths.decisionsPath, paths.questionsPath,
-    paths.statePath, paths.runsDir, paths.reviewPath(1)]) assertNoSymlinkPath(root, path);
+    paths.statePath, paths.runsDir, paths.reviewPath(1)]) assertSafePath({ root, target: path, strictFrom: paths.topicDir });
 }
 
 // ---------------------------------------------------------------- init / state

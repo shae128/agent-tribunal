@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -24,7 +24,11 @@ export function head(root) {
 }
 
 /** Commit only `path` (a folder or file). Returns the new sha, or null when nothing changed. Throws on git errors. */
+// git refuses a pathspec that goes through a symlink, so name the real folder (a repo's docs/ may be a link).
+const real = (path) => { try { return realpathSync(path); } catch { return path; } };
+
 export function commitPath(root, path, message) {
+  path = real(path);
   git(root, ['add', '-A', '--', path]);
   const staged = git(root, ['diff', '--cached', '--name-only', '--', path]).trim();
   if (!staged) return null;
@@ -33,6 +37,7 @@ export function commitPath(root, path, message) {
 }
 
 export function diff(root, from, to, path) {
+  path = real(path);
   return git(root, ['diff', from, to, '--', path], { maxBuffer: 64 * 1024 * 1024 });
 }
 
