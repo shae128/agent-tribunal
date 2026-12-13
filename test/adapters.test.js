@@ -33,6 +33,25 @@ test('claude: parses result and errors', () => {
   assert.equal(claude.parseResult({ code: 0, stdout: 'not json', stderr: '' }).ok, false);
 });
 
+test('claude: the main model is the modelUsage entry that cost the most', () => {
+  const r = claude.parseResult({ code: 0, stdout: JSON.stringify({ result: 'x', total_cost_usd: 0.5,
+    modelUsage: { 'small-model': { costUSD: 0.01 }, 'big-model': { costUSD: 0.49 } } }), stderr: '' });
+  assert.equal(r.modelReported, 'big-model');
+  assert.equal(r.usage.costUsd, 0.5);
+  assert.equal(claude.parseResult({ code: 0, stdout: JSON.stringify({ result: 'x' }), stderr: '' }).modelReported, undefined);
+});
+
+test('codex: model, reasoning effort and tokens come from the stderr header and footer', () => {
+  const stderr = 'OpenAI Codex v0.177.3\n--------\nmodel: gpt-test\nprovider: openai\nreasoning effort: low\n--------\n...\ntokens used\n16,164\n';
+  assert.deepEqual(codex.codexRunInfo(stderr), { modelReported: 'gpt-test', usage: { reasoningEffort: 'low', tokens: 16164 } });
+  assert.deepEqual(codex.codexRunInfo(''), { modelReported: undefined, usage: {} });
+});
+
+test('agy: no model is reported (its JSON has none)', () => {
+  const r = agy.parseResult({ code: 0, stdout: JSON.stringify({ status: 'SUCCESS', response: 'ok', model: 'guess', conversation_id: 'c' }), stderr: '' });
+  assert.equal(r.modelReported, undefined);
+});
+
 test('codex: read-only sandbox, stdin prompt, -o file', () => {
   const inv = codex.buildInvocation({ prompt: 'P', access: 'read', runDir: '/r', callId: 'c1' });
   assert.equal(inv.args[0], 'exec');

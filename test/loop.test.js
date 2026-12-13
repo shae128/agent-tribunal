@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
-import { initTopic, run, answerQuestion, describe, topicPaths, TribunalError, EXIT } from '../src/loop.js';
+import { initTopic, run, answerQuestion, describe, topicPaths, agentUsageLines, TribunalError, EXIT } from '../src/loop.js';
 import * as git from '../src/git.js';
 import { tmp, gitRepo, gitLog, plan, review, decisions, plannerAnswer, ruling, goRuling } from './helpers.js';
 
@@ -194,6 +194,26 @@ test('a role model is kept with its agent on resume, and dropped when the role s
   assert.equal(switched.roles.reviewer.model, undefined, 'a codex model is not sent to agy');
   const both = loadConfig({ root: t.root, flags: { reviewer: 'agy', reviewerModel: 'gem' }, pinnedSettings: state.settings, env });
   assert.equal(both.roles.reviewer.model, 'gem');
+});
+
+test('status shows one line per role with the model source, and cost only when a CLI reported it', () => {
+  const s = {
+    roles: { planner: 'self', reviewer: 'codex', arbiter: 'agy' },
+    settings: { models: { reviewer: { agent: 'codex', model: null }, arbiter: { agent: 'agy', model: null } } },
+    history: [
+      { role: 'reviewer', agent: 'codex', ms: 30000, model: 'gpt-test', modelSource: 'reported', usage: {} },
+      { role: 'reviewer', agent: 'codex', ms: 40000, model: 'gpt-test', modelSource: 'reported', usage: {} },
+      { role: 'arbiter', agent: 'agy', ms: 100000, model: null, modelSource: 'not reported', usage: {} },
+    ],
+  };
+  const lines = agentUsageLines(s);
+  assert.deepEqual(lines, [
+    'agent:   planner  self (the calling agent)',
+    'agent:   reviewer codex  model: gpt-test (reported)  calls: 2  time: 1m10s',
+    'agent:   arbiter  agy  model: CLI default, not reported  calls: 1  time: 1m40s',
+  ]);
+  s.history.push({ role: 'arbiter', agent: 'claude', ms: 1, usage: { costUsd: 0.25 } });
+  assert.match(agentUsageLines(s).at(-1), /^cost: {4}\$0\.25 reported by claude/);
 });
 
 test('structure check: one retry with the errors, then success', async () => {

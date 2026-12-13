@@ -31,9 +31,17 @@ export function parseResult({ code, stdout, stderr }) {
   return {
     ok: true,
     text: String(data.result ?? ''),
-    modelReported: typeof data.model === 'string' ? data.model : undefined,
+    modelReported: mainModel(data.modelUsage),
     usage: { costUsd: data.total_cost_usd, sessionId: data.session_id },
   };
+}
+
+/** claude reports cost per model in modelUsage; the main model is the one that cost the most. */
+export function mainModel(modelUsage) {
+  if (!modelUsage || typeof modelUsage !== 'object') return undefined;
+  const entries = Object.entries(modelUsage);
+  if (!entries.length) return undefined;
+  return entries.reduce((best, cur) => ((cur[1]?.costUSD ?? 0) > (best[1]?.costUSD ?? 0) ? cur : best))[0];
 }
 
 const tail = (s) => String(s).trim().slice(-500);

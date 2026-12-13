@@ -22,7 +22,19 @@ export function parseResult({ code, stdout, stderr }, { outFile }) {
   if (outFile && existsSync(outFile)) text = readFileSync(outFile, 'utf8');
   else text = stdout;
   if (!text.trim()) return { ok: false, error: `codex: empty answer: ${tail(stderr)}` };
-  return { ok: true, text, usage: {} };
+  return { ok: true, text, ...codexRunInfo(stderr) };
+}
+
+/** codex exec prints a header (model, reasoning effort) and a final "tokens used" count on stderr. */
+export function codexRunInfo(stderr) {
+  const s = String(stderr ?? '');
+  const model = s.match(/^model:\s*(\S+)/m)?.[1];
+  const effort = s.match(/^reasoning effort:\s*(\S+)/m)?.[1];
+  const tokens = s.match(/^tokens used\s*\n\s*([\d,]+)/m)?.[1];
+  const usage = {};
+  if (effort) usage.reasoningEffort = effort;
+  if (tokens) usage.tokens = Number(tokens.replace(/,/g, ''));
+  return { modelReported: model, usage };
 }
 
 const tail = (s) => String(s).trim().slice(-500);

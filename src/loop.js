@@ -190,8 +190,9 @@ async function callRole(ctx, role, step, buildPrompt, validate) {
     }
     ctx.state.history.push({
       step, role, agent, attempt, at: new Date().toISOString(), ok: res.ok, ms: res.durationMs,
-      model: res.modelReported || roleCfg.model || 'CLI default (actual model not reported)',
-      modelSource: res.modelReported ? 'reported by CLI' : roleCfg.model ? 'configured request' : 'CLI default; actual model not reported',
+      // What actually ran, as far as we can tell: the CLI's own report, else what we asked for, else nothing.
+      model: res.modelReported || roleCfg.model || null,
+      modelSource: res.modelReported ? 'reported' : roleCfg.model ? 'requested' : 'not reported',
       usage: res.usage ?? null,
       error: res.error,
     });
@@ -524,6 +525,30 @@ export function answerQuestion({ root, cfg, topic, id, answer, git = defaultGit,
   return q;
 }
 
+/** One line per role: agent, model and where that model name came from, calls, time; then any reported cost. */
+export function agentUsageLines(s) {
+  const lines = [];
+  for (const role of ['planner', 'reviewer', 'arbiter']) {
+    const calls = s.history.filter((h) => h.role === role);
+    const agent = s.roles?.[role];
+    if (!agent || (!calls.length && agent !== 'self')) continue;
+    if (agent === 'self') { lines.push(`agent:   ${role.padEnd(8)} self (the calling agent)`); continue; }
+    const last = [...calls].reverse().find((h) => h.model) ?? calls.at(-1);
+    const pinned = s.settings?.models?.[role];
+    const model = last?.model
+      ? `${last.model} (${last.modelSource})`
+      : pinned?.model && pinned.agent === agent ? `${pinned.model} (requested)` : 'CLI default, not reported';
+    const ms = calls.reduce((sum, h) => sum + (h.ms ?? 0), 0);
+    lines.push(`agent:   ${role.padEnd(8)} ${agent}  model: ${model}  calls: ${calls.length}  time: ${fmtMs(ms)}`);
+  }
+  const priced = s.history.filter((h) => Number.isFinite(h.usage?.costUsd));
+  if (priced.length) {
+    const total = priced.reduce((sum, h) => sum + h.usage.costUsd, 0);
+    lines.push(`cost:    $${total.toFixed(2)} reported by claude; other CLIs report no cost (subscription use is not priced)`);
+  }
+  return lines;
+}
+
 export function describe({ root, cfg, topic }) {
   const p = topicPaths(root, cfg.plansDir, topic);
   assertSafeTopicPaths(root, p);
@@ -533,16 +558,8 @@ export function describe({ root, cfg, topic }) {
     `topic:   ${topic}  (${relative(root, p.topicDir)})`,
     `status:  ${s.status}   next: ${s.next}   plan revision: ${s.round}`,
     `roles:   ${s.roles ? Object.entries(s.roles).map(([r, a]) => `${r}=${a}`).join('  ') : '(set at first run)'}`,
-    `models:  ${Object.entries(cfg.roles).map(([r, v]) => `${r}=${v.model || 'CLI default (unconfirmed)'}`).join('  ')}`,
   ];
-  for (const h of s.history) {
-    if (h.model) lines.push(`call:    ${h.step} (${h.agent}) model=${h.model} [${h.modelSource || 'source unknown'}]`);
-  }
-  const priced = s.history.filter((h) => Number.isFinite(h.usage?.costUsd));
-  if (s.history.length) {
-    lines.push(`agent calls: ${s.history.length}; raw usage metadata is recorded per call in tribunal.json`);
-    if (priced.length) lines.push(`reported cost: $${priced.reduce((sum, h) => sum + h.usage.costUsd, 0).toFixed(4)} (only CLIs that report cost)`);
-  }
+  lines.push(...agentUsageLines(s));
   for (const [n, r] of Object.entries(s.reviews)) {
     const c = r.counts;
     lines.push(`review ${n} (${r.agent}): ${r.verdict}; ${c.blocker} blocker, ${c.major} major, ${c.minor} minor, ${c.nit} nit`);
