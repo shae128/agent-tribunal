@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3 (2026-12-13)
+
+Command line:
+- Every command has its own help: `tribunal <command> --help`, `-h`, or `tribunal help <command>`, with what it
+  does, its options, examples and what to run next. The main help explains what a topic is.
+- `tribunal --version`, `-v` or `tribunal version`.
+- `tribunal status` without a topic lists every topic in the repo with its status.
+- A missing topic explains what a topic is and lists the ones that exist; an unknown topic, command or option
+  suggests the closest match ("did you mean"); options a command does not take, and extra words, are refused
+  instead of ignored.
+- `tribunal doctor` says whether you are ready and what to run next.
+
 ## 0.1.2 (2026-12-13)
 
 Safety (from PR #2, then adjusted):

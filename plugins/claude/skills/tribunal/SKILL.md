@@ -60,7 +60,8 @@ background (or with a long timeout) and wait for it to exit; do not kill it earl
 | 5 | arbiter said no-go at the round cap | Report the arbiter's "Must change" list from `decisions.md` and ask the user how to proceed. |
 | 2 | a role failed twice (bad output, CLI error, timeout) | Show the error and the `.runs/` folder. `tribunal run <topic>` resumes at the failed step. |
 
-`tribunal status <topic>` shows the round, counts, open findings and questions at any time.
+`tribunal status <topic>` shows the round, counts, open findings and questions at any time; `tribunal status`
+alone lists every topic in the repo. `tribunal <command> --help` explains any command and its options.
 
 While you wait, give the user a one-line update after each step (for example "Review 1 from agy: 2 major
 findings; revising"), not a stream of logs.

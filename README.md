@@ -203,7 +203,11 @@ The skill text is the same for all three agents: [skill/SKILL.md](skill/SKILL.md
 
 ## 🖥️ Run it from a terminal
 
-No agent app needed: every role, the planner included, runs headless. In your repo:
+No agent app needed: every role, the planner included, runs headless.
+
+A **topic** is one plan: a short name you choose (like `billing-retries`) that is also the name of its folder,
+`docs/plans/<topic>/`. You create it with `tribunal init`, and every other command takes the same name. In your
+repo:
 
 ```bash
 tribunal init billing-retries --brief-text "Retry failed card payments up to 3 times with backoff"
@@ -221,11 +225,16 @@ Each call is a full agent session, so a run takes minutes. Check on it at any ti
 
 ```bash
 tribunal status billing-retries
+tribunal status                    # every topic in this repo
 ```
 
 `status` also shows which model each role used and where that name comes from: **reported** by the CLI
 (Claude, Codex), **requested** by you, or **not reported** (Antigravity does not say which model it used). Only
 Claude reports a dollar cost; subscription use is never turned into one.
+
+Every command explains itself: `tribunal --help` for the overview, `tribunal <command> --help` (or `-h`, or
+`tribunal help <command>`) for one command, and `tribunal --version` (or `-v`). A mistyped command, option or
+topic gets a "did you mean".
 
 ## 🎬 What a run looks like
 

@@ -1,6 +1,6 @@
 {
   "name": "agent-tribunal",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "displayName": "Agent Tribunal",
   "description": "Plan, review and revise across different coding agents: Claude Code, Codex and Antigravity CLI, each in its own role and context.",
   "author": {

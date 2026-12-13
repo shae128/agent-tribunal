@@ -1,48 +1,61 @@
 import { readFileSync, existsSync } from 'node:fs';
-import { resolve, relative } from 'node:path';
+import { resolve, relative, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig, validateConfig, ROLES } from './config.js';
 import { AGENT_NAMES, detect } from './adapters/index.js';
 import * as git from './git.js';
-import { initTopic, run, answerQuestion, describe, topicPaths, loadState, validTopic, TribunalError, EXIT } from './loop.js';
+import {
+  initTopic, run, answerQuestion, describe, topicPaths, loadState, validTopic, listTopics, TribunalError, EXIT,
+} from './loop.js';
+import { COMMANDS, COMMAND_FLAGS, TOPIC, mainHelp, commandHelp } from './help.js';
 
-const HELP = `tribunal: plan → review → revise across different coding agents
+export const VERSION = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version;
 
-Usage
-  tribunal init <topic> [--brief <file> | --brief-text "<text>"]
-  tribunal run <topic> [--planner A] [--reviewer A] [--arbiter A] [--max-rounds N]
-                       [--planner-model MODEL] [--reviewer-model MODEL] [--arbiter-model MODEL]
-                       [--confirm-go] [--no-commit] [--timeout MIN]
-  tribunal status <topic>
-  tribunal answer <topic> <Qid> "<answer>"
-  tribunal doctor
-
-Agents: ${AGENT_NAMES.join(', ')}; the planner may also be "self" (the agent that runs tribunal writes the plan).
-Defaults: planner claude, reviewer agy, arbiter codex; override in .tribunal.json, ~/.config/agent-tribunal/config.json
-or with flags. A topic keeps its roles, rounds, --confirm-go, timeout and commit setting from its first run; flags change them.
-
-Common options: --cwd <dir> (default: current directory; the git root is used when there is one)
-
-Exit codes: 0 approved, 1 usage, 2 failed, 3 waiting for an owner answer, 4 waiting for the self planner,
-5 arbiter said no-go.
-`;
+const VALUE_FLAGS = new Set(['planner', 'reviewer', 'arbiter', 'planner-model', 'reviewer-model', 'arbiter-model', 'max-rounds', 'timeout', 'brief', 'brief-text', 'cwd']);
+const GLOBAL_FLAGS = new Set(['cwd', 'help', 'version']);
 
 export function parseArgs(argv) {
   const out = { _: [], flags: {} };
-  const valueFlags = new Set(['planner', 'reviewer', 'arbiter', 'planner-model', 'reviewer-model', 'arbiter-model', 'max-rounds', 'timeout', 'brief', 'brief-text', 'cwd']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') out.flags.help = true;
+    else if (a === '-v' || a === '--version') out.flags.version = true;
     else if (a.startsWith('--')) {
       let [k, v] = a.slice(2).split(/=(.*)/s);
-      if (valueFlags.has(k) && v === undefined) {
+      if (VALUE_FLAGS.has(k) && v === undefined) {
         v = argv[++i];
-        if (v === undefined) throw new TribunalError(`--${k} needs a value`, EXIT.usage);
+        if (v === undefined || v.startsWith('--')) throw new TribunalError(`--${k} needs a value, e.g. --${k} ${example(k)}`, EXIT.usage);
       }
       out.flags[k] = v === undefined ? true : v;
+    } else if (/^-[a-z]/i.test(a)) {
+      throw new TribunalError(`Unknown option ${a}. Short options are -h (help) and -v (version); the rest are --long.`, EXIT.usage);
     } else out._.push(a);
   }
   return out;
 }
+
+const example = (k) => ({
+  planner: 'claude', reviewer: 'agy', arbiter: 'codex', 'max-rounds': '3', timeout: '20', brief: 'brief.md',
+  'brief-text': '"what the plan is for"', cwd: 'path/to/repo',
+}[k] ?? '<id>');
+
+/** Levenshtein distance, for "did you mean". */
+function distance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return d[a.length][b.length];
+}
+/** The closest option, if it is close enough: a prefix either way, or a few edits (more for longer words). */
+const closest = (word, options) => {
+  const limit = Math.max(2, Math.floor(word.length / 4));
+  return options
+    .map((o) => [o, o.startsWith(word) || word.startsWith(o) ? 0 : distance(word, o)])
+    .sort((x, y) => x[1] - y[1])
+    .find(([o, n]) => n <= limit && o.length > 1)?.[0];
+};
 
 function configFlags(f) {
   return {
@@ -54,14 +67,76 @@ function configFlags(f) {
   };
 }
 
+function topicTable(topics) {
+  if (!topics.length) return '  (none yet: start one with tribunal init <topic>)';
+  const w = Math.max(5, ...topics.map((t) => t.topic.length)) + 2;
+  return topics.map((t) => {
+    const extra = t.status === 'unreadable' ? '' : `  reviews: ${t.reviews}${t.openQuestions ? `  open questions: ${t.openQuestions}` : ''}`;
+    return `  ${t.topic.padEnd(w)}${t.status}${extra}`;
+  }).join('\n');
+}
+
+function missingTopic(cmd, topics) {
+  return new TribunalError(`"tribunal ${cmd}" needs a topic: ${COMMANDS[cmd].usage}
+
+What is a topic?
+${TOPIC.replace(/^/gm, '  ')}
+
+Topics in this repo:
+${topicTable(topics)}
+
+More: tribunal ${cmd} --help`, EXIT.usage);
+}
+
+function unknownTopic(topic, root, plansDir, topics) {
+  const near = closest(topic, topics.map((t) => t.topic));
+  return new TribunalError(`No topic "${topic}" here (looked for ${relative(root, join(root, plansDir, topic)) || '.'}/).${near ? ` Did you mean "${near}"?` : ''}
+
+Topics in this repo:
+${topicTable(topics)}
+
+Start a new one with: tribunal init ${topic}`, EXIT.usage);
+}
+
 export async function main(argv, { stdout = process.stdout, env = process.env } = {}) {
   const { _: args, flags } = parseArgs(argv);
-  const [cmd, topic, ...rest] = args;
-  if (!cmd || flags.help || cmd === 'help') {
-    stdout.write(HELP);
+  let [cmd, topic, ...rest] = args;
+
+  if (flags.version || cmd === 'version') {
+    stdout.write(`tribunal ${VERSION}\n`);
     return EXIT.approved;
   }
+  if (cmd === 'help') {
+    if (topic && COMMANDS[topic]) stdout.write(commandHelp(topic));
+    else stdout.write(mainHelp(VERSION));
+    return EXIT.approved;
+  }
+  if (!cmd) {
+    stdout.write(mainHelp(VERSION));
+    return EXIT.approved;
+  }
+  if (!COMMANDS[cmd]) {
+    if (flags.help) { stdout.write(mainHelp(VERSION)); return EXIT.approved; }
+    const near = closest(cmd, Object.keys(COMMANDS));
+    throw new TribunalError(`Unknown command "${cmd}".${near ? ` Did you mean "tribunal ${near}"?` : ''}\nCommands: ${Object.keys(COMMANDS).join(', ')}. See tribunal --help.`, EXIT.usage);
+  }
+  if (flags.help) {
+    stdout.write(commandHelp(cmd));
+    return EXIT.approved;
+  }
+  for (const k of Object.keys(flags)) {
+    if (GLOBAL_FLAGS.has(k) || COMMAND_FLAGS[cmd].includes(k)) continue;
+    const near = closest(k, [...COMMAND_FLAGS[cmd], ...GLOBAL_FLAGS]);
+    throw new TribunalError(`"tribunal ${cmd}" has no option --${k}.${near ? ` Did you mean --${near}?` : ''} See tribunal ${cmd} --help.`, EXIT.usage);
+  }
+  const maxArgs = { init: 1, run: 1, status: 1, doctor: 0, answer: Infinity }[cmd];
+  if (args.length - 1 > maxArgs) {
+    const extra = args.slice(1 + maxArgs).join(' ');
+    throw new TribunalError(`Too many arguments for "tribunal ${cmd}": ${extra}\nUsage: ${COMMANDS[cmd].usage}${cmd !== 'doctor' ? '\n(Quote text that has spaces.)' : ''}`, EXIT.usage);
+  }
+
   const cwd = resolve(flags.cwd || process.cwd());
+  if (!existsSync(cwd)) throw new TribunalError(`--cwd: no such folder: ${cwd}`, EXIT.usage);
   const gitRoot = git.repoRoot(cwd);
   const root = gitRoot || cwd;
   const isRepo = Boolean(gitRoot);
@@ -69,15 +144,30 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
   if (cmd === 'doctor') {
     const d = await detect(env);
     for (const [n, v] of Object.entries(d)) stdout.write(`${n.padEnd(7)} ${v.installed ? `ok   ${v.version}` : 'not found'}\n`);
-    stdout.write(`git     ${isRepo ? `repo at ${root}` : 'not a git repo (no commits, no snapshots)'}\n`);
+    stdout.write(`git     ${isRepo ? `repo at ${root}` : 'not a git repo (no commits; agy cannot be used here)'}\n`);
     const cfg = loadConfig({ root, env });
-    stdout.write(`roles   ${ROLES.map((r) => `${r}=${cfg.roles[r].agent}`).join('  ')}\n`);
-    stdout.write(`models  ${ROLES.map((r) => `${r}=${cfg.roles[r].model || 'CLI default (actual model unknown)'}`).join('  ')}\n`);
+    stdout.write(`roles   ${ROLES.map((r) => `${r}=${cfg.roles[r].agent}`).join('  ')}   (defaults for a new topic)\n`);
+    stdout.write(`models  ${ROLES.map((r) => `${r}=${cfg.roles[r].model || 'CLI default'}`).join('  ')}\n`);
+    const found = Object.values(d).filter((v) => v.installed).length;
+    if (found < 2) stdout.write(`\nYou need at least two of claude, codex and agy installed and logged in.\n`);
+    else stdout.write(`\nReady. Start a plan with: tribunal init <topic>   (tribunal init --help explains topics)\n`);
     return EXIT.approved;
   }
 
-  if (!topic) throw new TribunalError(`"${cmd}" needs a topic. See tribunal --help.`, EXIT.usage);
-  if (!validTopic(topic)) throw new TribunalError(`Topic "${topic}" must be letters, digits, ".", "_" or "-".`, EXIT.usage);
+  const base = loadConfig({ root, env });
+  const baseErrors = validateConfig(base, AGENT_NAMES);
+  if (baseErrors.length) throw new TribunalError(`Bad configuration:\n  ${baseErrors.join('\n  ')}`, EXIT.usage);
+  const topics = () => listTopics({ root, cfg: base });
+
+  if (cmd === 'status' && !topic) {
+    stdout.write(`Topics in ${relative(root, join(root, base.plansDir)) || '.'}/:\n${topicTable(topics())}\n`);
+    if (topics().length) stdout.write(`\nDetails: tribunal status <topic>\n`);
+    return EXIT.approved;
+  }
+  if (!topic) throw missingTopic(cmd, topics());
+  if (!validTopic(topic)) {
+    throw new TribunalError(`"${topic}" is not a valid topic name: use letters, digits, ".", "_" or "-" (no spaces), e.g. billing-retries.`, EXIT.usage);
+  }
 
   if (cmd === 'init') {
     const cfg = loadConfig({ root, flags: configFlags(flags), env });
@@ -91,14 +181,12 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     const { paths, briefIsPlaceholder } = initTopic({ root, cfg, topic, brief, git, isRepo });
     stdout.write(`created ${relative(root, paths.topicDir)}/\n`);
     if (briefIsPlaceholder) stdout.write(`next: write the brief in ${paths.briefPath}, then: tribunal run ${topic}\n`);
-    else stdout.write(`next: tribunal run ${topic}\n`);
+    else stdout.write(`next: tribunal run ${topic} --planner claude --reviewer agy --arbiter codex   (see tribunal run --help)\n`);
     return EXIT.approved;
   }
 
   // Everything below works on an existing topic; pin roles and settings from its state unless flags change them.
-  const base = loadConfig({ root, env });
-  const baseErrors = validateConfig(base, AGENT_NAMES);
-  if (baseErrors.length) throw new TribunalError(`Bad configuration:\n  ${baseErrors.join('\n  ')}`, EXIT.usage);
+  if (!existsSync(topicPaths(root, base.plansDir, topic).statePath)) throw unknownTopic(topic, root, base.plansDir, topics());
   const state = loadState(topicPaths(root, base.plansDir, topic));
   const pinned = state.roles ? Object.fromEntries(Object.entries(state.roles).map(([r, a]) => [r, { agent: a }])) : undefined;
   const cfg = loadConfig({ root, flags: configFlags(flags), pinnedRoles: pinned, pinnedSettings: state.settings, env });
@@ -111,9 +199,11 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
   }
   if (cmd === 'answer') {
     const [id, ...words] = rest;
-    if (!id || !words.length) throw new TribunalError('Usage: tribunal answer <topic> <Qid> "<answer>"', EXIT.usage);
+    if (!id || !words.length) {
+      throw new TribunalError(`Usage: ${COMMANDS.answer.usage}\nOpen questions are in ${relative(root, topicPaths(root, base.plansDir, topic).questionsPath)}; tribunal status ${topic} lists them.`, EXIT.usage);
+    }
     const q = answerQuestion({ root, cfg, topic, id, answer: words.join(' '), git, isRepo });
-    stdout.write(`${q.id} answered.\n`);
+    stdout.write(`${q.id} answered. Next: tribunal run ${topic}\n`);
     return EXIT.approved;
   }
   if (cmd === 'run') {

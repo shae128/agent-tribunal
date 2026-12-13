@@ -88,3 +88,68 @@ test('package and plugin manifests carry the same version', () => {
     assert.equal(j(p).version, v, p);
   }
 });
+
+test('cli: -v, --version and version print the package version', () => {
+  const version = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8')).version;
+  const fake = tmp();
+  for (const args of [['-v'], ['--version'], ['version'], ['status', '--version']]) {
+    const r = cli(args, { cwd: fake, fake });
+    assert.equal(r.status, 0, args.join(' '));
+    assert.equal(r.stdout, `tribunal ${version}\n`);
+  }
+});
+
+test('cli: every command has its own help, by --help, -h or "help <command>"', () => {
+  const fake = tmp();
+  for (const cmd of ['init', 'run', 'status', 'answer', 'doctor']) {
+    for (const args of [[cmd, '--help'], [cmd, '-h'], ['help', cmd], [cmd, 'some-topic', '-h']]) {
+      const r = cli(args, { cwd: fake, fake });
+      assert.equal(r.status, 0, args.join(' '));
+      assert.match(r.stdout, new RegExp(`^tribunal ${cmd}: `), args.join(' '));
+      assert.match(r.stdout, /\nUsage\n/);
+    }
+  }
+  const run = cli(['run', '--help'], { cwd: fake, fake }).stdout;
+  for (const flag of ['--planner', '--reviewer-model', '--max-rounds', '--confirm-go', '--timeout', '--no-commit']) assert.ok(run.includes(flag), flag);
+  assert.match(cli(['init', '-h'], { cwd: fake, fake }).stdout, /What is a topic\?/);
+  const main = cli(['--help'], { cwd: fake, fake });
+  assert.match(main.stdout, /What is a topic\?/);
+  assert.match(main.stdout, /tribunal <command> --help/);
+  assert.equal(cli([], { cwd: fake, fake }).stdout, main.stdout);
+});
+
+test('cli: a missing or unknown topic explains topics and lists the ones that exist', () => {
+  const repo = gitRepo();
+  const fake = tmp();
+  assert.equal(cli(['init', 'billing-retries', '--brief-text', 'Retry payments.'], { cwd: repo, fake }).status, 0);
+
+  const missing = cli(['run'], { cwd: repo, fake });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /needs a topic/);
+  assert.match(missing.stderr, /What is a topic\?/);
+  assert.match(missing.stderr, /billing-retries {2}ready/);
+
+  const typo = cli(['status', 'billing-retry'], { cwd: repo, fake });
+  assert.equal(typo.status, 1);
+  assert.match(typo.stderr, /No topic "billing-retry".*Did you mean "billing-retries"\?/);
+
+  const list = cli(['status'], { cwd: repo, fake });
+  assert.equal(list.status, 0);
+  assert.match(list.stdout, /Topics in docs\/plans\/:\n {2}billing-retries/);
+
+  assert.match(cli(['init', 'has space'], { cwd: repo, fake }).stderr, /not a valid topic name/);
+});
+
+test('cli: unknown commands and options suggest the right one; extra words are refused', () => {
+  const fake = tmp();
+  const cmd = cli(['stauts'], { cwd: fake, fake });
+  assert.equal(cmd.status, 1);
+  assert.match(cmd.stderr, /Did you mean "tribunal status"\?/);
+  const opt = cli(['run', 'x', '--reviwer', 'agy'], { cwd: fake, fake });
+  assert.equal(opt.status, 1);
+  assert.match(opt.stderr, /no option --reviwer\. Did you mean --reviewer\?/);
+  assert.match(cli(['status', 'x', '--planner', 'claude'], { cwd: fake, fake }).stderr, /"tribunal status" has no option --planner/);
+  assert.match(cli(['init', 'my', 'plan'], { cwd: fake, fake }).stderr, /Too many arguments.*plan/);
+  assert.match(cli(['run', 'x', '-x'], { cwd: fake, fake }).stderr, /Unknown option -x/);
+  assert.match(cli(['run', 'x', '--reviewer'], { cwd: fake, fake }).stderr, /--reviewer needs a value, e\.g\. --reviewer agy/);
+});

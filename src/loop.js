@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ADAPTERS, runAgent as defaultRunAgent } from './adapters/index.js';
@@ -589,4 +589,25 @@ export function describe({ root, cfg, topic }) {
     for (const q of open) lines.push(`  ${q.id}${q.blocksPlan ? ' [blocks plan]' : ''} before ${q.before}: ${q.question}  (recommended: ${q.recommended})`);
   }
   return { text: lines.join('\n'), state: s };
+}
+
+/** Every topic under plansDir that has a tribunal.json, with its status. */
+export function listTopics({ root, cfg }) {
+  const dir = join(root, cfg.plansDir);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && validTopic(e.name))
+    .map((e) => {
+      const p = topicPaths(root, cfg.plansDir, e.name);
+      if (!existsSync(p.statePath)) return null;
+      try {
+        const s = JSON.parse(readFileSync(p.statePath, 'utf8'));
+        const open = parseQuestions(read(p.questionsPath)).filter((q) => q.status === 'open').length;
+        return { topic: e.name, status: s.status, next: s.next, round: s.round, reviews: Object.keys(s.reviews || {}).length, openQuestions: open };
+      } catch {
+        return { topic: e.name, status: 'unreadable' };
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.topic.localeCompare(b.topic));
 }
