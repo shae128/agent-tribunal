@@ -45,6 +45,9 @@ test('codex: model, reasoning effort and tokens come from the stderr header and 
   const stderr = 'OpenAI Codex v0.177.3\n--------\nmodel: gpt-test\nprovider: openai\nreasoning effort: low\n--------\n...\ntokens used\n16,164\n';
   assert.deepEqual(codex.codexRunInfo(stderr), { modelReported: 'gpt-test', usage: { reasoningEffort: 'low', tokens: 16164 } });
   assert.deepEqual(codex.codexRunInfo(''), { modelReported: undefined, usage: {} });
+  assert.deepEqual(codex.codexRunInfo(undefined), { modelReported: undefined, usage: {} });
+  const noBannerModel = 'OpenAI Codex\n--------\nprovider: openai\n--------\nmodel: from-agent-output\n';
+  assert.equal(codex.codexRunInfo(noBannerModel).modelReported, undefined, 'only the banner counts');
 });
 
 test('agy: no model is reported (its JSON has none)', () => {

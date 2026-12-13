@@ -212,6 +212,10 @@ test('status shows one line per role with the model source, and cost only when a
     'agent:   reviewer codex  model: gpt-test (reported)  calls: 2  time: 1m10s',
     'agent:   arbiter  agy  model: CLI default, not reported  calls: 1  time: 1m40s',
   ]);
+  s.history.unshift({ role: 'reviewer', agent: 'claude', ms: 5000, model: 'claude-x', modelSource: 'reported', usage: {} });
+  assert.equal(agentUsageLines(s)[1], 'agent:   reviewer codex  model: gpt-test (reported)  calls: 2  time: 1m10s',
+    'calls by an earlier agent in the same role are not counted');
+  assert.deepEqual(agentUsageLines({ roles: null, history: [] }), [], 'nothing before the first run');
   s.history.push({ role: 'arbiter', agent: 'claude', ms: 1, usage: { costUsd: 0.25 } });
   assert.match(agentUsageLines(s).at(-1), /^cost: {4}\$0\.25 reported by claude/);
 });

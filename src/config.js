@@ -40,39 +40,46 @@ function merge(a, b) {
   return out;
 }
 
-/** Normalise "codex" or { agent: "codex" } to { agent: "codex", ... }. */
-function normaliseRoles(cfg) {
-  for (const r of ROLES) {
-    const v = cfg.roles?.[r];
-    if (typeof v === 'string') cfg.roles[r] = { agent: v };
-  }
-  return cfg;
-}
-
 /**
  * defaults < user config < repo .tribunal.json < pinned roles and settings from state < command-line flags.
  * flags: { planner, reviewer, arbiter, plannerModel, reviewerModel, arbiterModel, maxRounds, confirmGo, commit,
  *   timeoutMinutes }
  */
 export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env = process.env }) {
-  let cfg = normaliseRoles(merge(structuredClone(DEFAULTS), normaliseRoles(readJson(userConfigPath(env)))));
-  cfg = normaliseRoles(merge(cfg, normaliseRoles(readJson(join(root, '.tribunal.json')))));
-  if (pinnedRoles) cfg = merge(cfg, { roles: pinnedRoles });
+  let cfg = structuredClone(DEFAULTS);
+  // Each layer may change a role's agent. A model belongs to the agent it was set for, so a layer that switches
+  // the agent without naming a model drops the old one (a Claude model id must never reach agy).
+  const layer = (roles) => {
+    for (const r of ROLES) {
+      const v = typeof roles?.[r] === 'string' ? { agent: roles[r] } : roles?.[r];
+      if (!v) continue;
+      const next = { ...cfg.roles[r], ...v };
+      if (v.agent && v.agent !== cfg.roles[r].agent && !('model' in v)) delete next.model;
+      if (next.agent === 'self') delete next.model;
+      cfg.roles[r] = next;
+    }
+  };
+  for (const file of [userConfigPath(env), join(root, '.tribunal.json')]) {
+    const { roles, ...rest } = readJson(file);
+    cfg = merge(cfg, rest);
+    layer(roles);
+  }
+  if (pinnedRoles) layer(pinnedRoles);
   if (pinnedSettings) {
-    const { maxRounds, confirmGo, timeoutMinutes, commit } = pinnedSettings;
+    const { maxRounds, confirmGo, timeoutMinutes, commit, models } = pinnedSettings;
     if (maxRounds != null) cfg.maxRounds = maxRounds;
     if (confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo };
     if (timeoutMinutes != null) cfg.timeoutMinutes = timeoutMinutes;
     if (commit != null) cfg.commit = commit;
+    for (const r of ROLES) {
+      const m = models?.[r];
+      if (m && typeof m === 'object' && m.agent === cfg.roles[r].agent) cfg.roles[r] = { ...cfg.roles[r], model: m.model ?? undefined };
+    }
   }
-  for (const r of ROLES) if (flags[r]) cfg.roles[r] = { ...cfg.roles[r], agent: flags[r] };
-  for (const r of ROLES) {
-    // A model is kept with the agent it was chosen for: switching the role to another CLI drops it.
-    const pinned = pinnedSettings?.models?.[r];
-    if (pinned && typeof pinned === 'object' && pinned.agent === cfg.roles[r].agent) cfg.roles[r] = { ...cfg.roles[r], model: pinned.model ?? undefined };
-    const model = flags[`${r}Model`];
-    if (model !== undefined) cfg.roles[r] = { ...cfg.roles[r], model };
-  }
+  layer(Object.fromEntries(ROLES.filter((r) => flags[r] || flags[`${r}Model`] !== undefined).map((r) => [r, {
+    ...(flags[r] ? { agent: flags[r] } : {}),
+    ...(flags[`${r}Model`] !== undefined ? { model: flags[`${r}Model`] } : {}),
+  }])));
   if (flags.maxRounds != null) cfg.maxRounds = Number(flags.maxRounds);
   if (flags.confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo: Boolean(flags.confirmGo) };
   if (flags.commit != null) cfg.commit = Boolean(flags.commit);
@@ -109,7 +116,12 @@ const PROTECTED_FLAGS = new Set([
   '--remote', '--remote-auth-token-env', '--oss', '--local-provider', '--strict-config',
 ]);
 // Short flags whose meaning depends on the CLI: for codex, -p is --profile (which can change the sandbox).
-const PROTECTED_BY_AGENT = { codex: new Set(['-p']) };
+// Session reuse breaks the reviewer's independence (a fresh session every call), so those are refused too.
+const SESSION_FLAGS = ['--continue', '--resume', '--fork-session', '--session-id'];
+for (const f of SESSION_FLAGS) PROTECTED_FLAGS.add(f);
+// Short flags, checked on their first two characters so attached forms (-sfoo, -cfoo=bar) are caught too.
+// Their meaning depends on the CLI: for codex -p is --profile and -c is config; for claude -c is --continue.
+const PROTECTED_SHORT = { all: new Set(['-s', '-C', '-r']), codex: new Set(['-p']), claude: new Set(['-c']), agy: new Set(['-c']) };
 const MODEL_FLAGS = new Set(['--model', '-m']);
 // Codex `-c key=value` is allowed only for keys that change how the model thinks, never what it may do.
 export const SAFE_CODEX_CONFIG_KEYS = new Set(['model_reasoning_effort', 'model_reasoning_summary', 'model_verbosity']);
@@ -118,19 +130,23 @@ function extraArgsErrors(role, agent, extraArgs) {
   if (extraArgs == null) return [];
   if (!Array.isArray(extraArgs) || extraArgs.some((arg) => typeof arg !== 'string')) return [`${role}.extraArgs must be an array of strings.`];
   const errors = [];
+  const deny = (flag) => errors.push(`${role}.extraArgs cannot change permissions, tool access or the session (${flag}).`);
   for (let i = 0; i < extraArgs.length; i++) {
     const arg = extraArgs[i];
-    const [flag, ...rest] = arg.split('=');
-    if (PROTECTED_FLAGS.has(flag) || PROTECTED_BY_AGENT[agent]?.has(flag)) errors.push(`${role}.extraArgs cannot change permissions or tool access (${flag}).`);
-    else if (MODEL_FLAGS.has(flag)) errors.push(`${role}.extraArgs cannot set the model (${flag}); use "${role}": { "model": "..." } instead.`);
-    else if (flag === '-c' || flag === '--config') {
-      const value = rest.length ? rest.join('=') : extraArgs[++i];
-      const key = value?.split('=')[0]?.trim();
-      if (!key || !value.includes('=')) errors.push(`${role}.extraArgs: ${flag} needs key=value.`);
-      else if (!SAFE_CODEX_CONFIG_KEYS.has(key)) {
-        errors.push(`${role}.extraArgs cannot set Codex config "${key}" (allowed: ${[...SAFE_CODEX_CONFIG_KEYS].join(', ')}).`);
+    let flag, attached;
+    if (arg.startsWith('--')) [flag, attached] = [arg.split('=')[0], arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : undefined];
+    else if (/^-[^-]/.test(arg)) [flag, attached] = [arg.slice(0, 2), arg.length > 2 ? arg.slice(2).replace(/^=/, '') : undefined];
+    else continue; // a plain value
+    if (PROTECTED_FLAGS.has(flag) || PROTECTED_SHORT.all.has(flag) || PROTECTED_SHORT[agent]?.has(flag)) { deny(flag); continue; }
+    if (MODEL_FLAGS.has(flag)) { errors.push(`${role}.extraArgs cannot set the model (${flag}); use "${role}": { "model": "..." } instead.`); continue; }
+    if (agent === 'codex' && (flag === '-c' || flag === '--config')) {
+      const value = attached ?? extraArgs[++i];
+      const [key, ...v] = (value ?? '').split('=');
+      if (!key?.trim() || !v.join('=').trim()) errors.push(`${role}.extraArgs: ${flag} needs key=value.`);
+      else if (!SAFE_CODEX_CONFIG_KEYS.has(key.trim())) {
+        errors.push(`${role}.extraArgs cannot set Codex config "${key.trim()}" (allowed: ${[...SAFE_CODEX_CONFIG_KEYS].join(', ')}).`);
       }
-    }
+    } else if (flag === '--config') deny(flag);
   }
   return errors;
 }

@@ -102,6 +102,8 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
   const state = loadState(topicPaths(root, base.plansDir, topic));
   const pinned = state.roles ? Object.fromEntries(Object.entries(state.roles).map(([r, a]) => [r, { agent: a }])) : undefined;
   const cfg = loadConfig({ root, flags: configFlags(flags), pinnedRoles: pinned, pinnedSettings: state.settings, env });
+  const cfgErrors = validateConfig(cfg, AGENT_NAMES);
+  if (cfgErrors.length) throw new TribunalError(`Bad configuration:\n  ${cfgErrors.join('\n  ')}`, EXIT.usage);
 
   if (cmd === 'status') {
     stdout.write(describe({ root, cfg, topic }).text + '\n');
@@ -115,8 +117,6 @@ export async function main(argv, { stdout = process.stdout, env = process.env } 
     return EXIT.approved;
   }
   if (cmd === 'run') {
-    const errors = validateConfig(cfg, AGENT_NAMES);
-    if (errors.length) throw new TribunalError(`Bad configuration:\n  ${errors.join('\n  ')}`, EXIT.usage);
     const { code } = await run({ root, topic, cfg, deps: { env, isRepo } });
     stdout.write(describe({ root, cfg, topic }).text + '\n');
     return code;

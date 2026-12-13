@@ -16,6 +16,9 @@ function realpathOfExisting(path) {
       return join(realpathSync(head), ...tail);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
+      let dangling = false;
+      try { dangling = lstatSync(head).isSymbolicLink(); } catch { /* really missing */ }
+      if (dangling) throw new TribunalError(`Refusing to write through a broken symlink: ${head}`, EXIT.usage);
       const parent = dirname(head);
       if (parent === head) return join(head, ...tail);
       tail.unshift(head.slice(parent.length).replace(/^[\\/]/, ''));

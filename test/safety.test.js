@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, symlinkSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig, validateConfig, DEFAULTS } from '../src/config.js';
 import { assertSafePath } from '../src/paths.js';
@@ -28,6 +28,37 @@ test('extraArgs: codex -c only for the reasoning and verbosity keys; -p means --
   assert.match(errs('reviewer', { agent: 'codex', extraArgs: ['-c'] })[0], /needs key=value/);
   assert.equal(errs('reviewer', { agent: 'codex', extraArgs: ['-p', 'yolo'] }).length, 1);
   assert.deepEqual(errs('reviewer', { agent: 'agy', extraArgs: ['-p'] }), []);
+});
+
+test('extraArgs: -c means --continue for claude and agy, so it is refused there; attached short flags are caught', () => {
+  assert.equal(errs('reviewer', { agent: 'claude', extraArgs: ['-c', 'model_reasoning_effort=high'] }).length, 1);
+  assert.equal(errs('reviewer', { agent: 'agy', extraArgs: ['--config', 'model_reasoning_effort=high'] }).length, 1);
+  assert.equal(errs('reviewer', { agent: 'claude', extraArgs: ['--resume', 'abc'] }).length, 1);
+  assert.match(errs('reviewer', { agent: 'codex', extraArgs: ['-csandbox_mode=danger-full-access'] })[0], /"sandbox_mode"/);
+  assert.deepEqual(errs('reviewer', { agent: 'codex', extraArgs: ['-cmodel_reasoning_effort=high'] }), []);
+  assert.match(errs('reviewer', { agent: 'codex', extraArgs: ['-c', 'model_reasoning_effort'] })[0], /needs key=value/);
+  assert.match(errs('reviewer', { agent: 'codex', extraArgs: ['-c', 'model_reasoning_effort='] })[0], /needs key=value/);
+  for (const arg of ['-sdanger-full-access', '-pyolo', '-C/tmp', '-mgpt-x']) {
+    assert.equal(errs('reviewer', { agent: 'codex', extraArgs: [arg] }).length, 1, arg);
+  }
+  assert.deepEqual(errs('reviewer', { agent: 'claude', extraArgs: ['--bare'] }), []);
+});
+
+test('a model set for one agent never follows the role to another agent, at any config layer', () => {
+  const root = tmp();
+  const home = tmp();
+  const userCfg = join(home, '.config', 'agent-tribunal');
+  mkdirSync(userCfg, { recursive: true });
+  writeFileSync(join(userCfg, 'config.json'), JSON.stringify({ roles: { reviewer: { agent: 'claude', model: 'claude-x' } } }));
+  const env = { HOME: home };
+  assert.equal(loadConfig({ root, env }).roles.reviewer.model, 'claude-x');
+  assert.equal(loadConfig({ root, flags: { reviewer: 'agy' }, env }).roles.reviewer.model, undefined, 'flag switch');
+  assert.equal(loadConfig({ root, flags: { reviewer: 'agy', reviewerModel: 'g' }, env }).roles.reviewer.model, 'g');
+  writeFileSync(join(root, '.tribunal.json'), JSON.stringify({ roles: { reviewer: 'codex' } }));
+  assert.equal(loadConfig({ root, env }).roles.reviewer.model, undefined, 'repo config switch');
+  assert.equal(loadConfig({ root, pinnedRoles: { reviewer: { agent: 'agy' } }, env }).roles.reviewer.model, undefined, 'pinned role switch');
+  writeFileSync(join(root, '.tribunal.json'), JSON.stringify({ roles: { planner: { agent: 'claude', model: 'p' } } }));
+  assert.equal(loadConfig({ root, flags: { planner: 'self' }, env }).roles.planner.model, undefined, 'self has no model');
 });
 
 test('config: plansDir must stay inside the repo; a model must be a non-empty name', () => {
@@ -58,6 +89,13 @@ test('paths: a symlink above the topic folder is fine inside the repo, refused w
     (e) => e instanceof TribunalError && e.code === EXIT.usage && /outside/.test(e.message));
 });
 
+test('paths: a broken symlink on the way is a usage error', () => {
+  const root = tmp();
+  symlinkSync(join(root, 'missing-target'), join(root, 'docs'));
+  assert.throws(() => assertSafePath({ root, target: join(root, 'docs/plans/t/plan.md'), strictFrom: join(root, 'docs/plans/t') }),
+    (e) => e.code === EXIT.usage && /broken symlink/.test(e.message));
+});
+
 test('paths: nothing from the topic folder down may be a symlink', () => {
   const root = tmp();
   mkdirSync(join(root, 'docs/plans/t'), { recursive: true });
@@ -83,8 +121,10 @@ test('agy as reviewer outside a git repo is refused instead of running unisolate
   const cfg = loadConfig({ root, flags: { planner: 'claude', reviewer: 'agy', arbiter: 'claude' }, env: { HOME: root } });
   cfg.commit = false;
   initTopic({ root, cfg, topic: 'demo', brief: 'Add subtract.', git, isRepo: false });
-  const agent = async () => ({ ok: true, text: plannerAnswer(), durationMs: 1 });
+  let called = 0;
+  const agent = async () => { called++; return { ok: true, text: plannerAnswer(), durationMs: 1 }; };
   await assert.rejects(run({ root, topic: 'demo', cfg, deps: { runAgent: agent, log: () => {}, isRepo: false } }),
-    (e) => e instanceof TribunalError && /requires a Git repository/.test(e.message));
-  assert.ok(existsSync(topicPaths(root, cfg.plansDir, 'demo').planPath), 'the planner step before it still ran');
+    (e) => e instanceof TribunalError && e.code === EXIT.usage && /agy as reviewer needs a git repository/.test(e.message));
+  assert.equal(called, 0, 'it fails before paying for a planner turn');
+  assert.ok(!existsSync(topicPaths(root, cfg.plansDir, 'demo').planPath));
 });

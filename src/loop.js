@@ -34,6 +34,13 @@ export function validTopic(topic) {
   return typeof topic === 'string' && /^[a-z0-9][a-z0-9._-]*$/i.test(topic);
 }
 
+/** Where a call's model name comes from. */
+export const MODEL_SOURCE = { reported: 'reported', requested: 'requested', none: 'not reported' };
+
+const needsGitMessage = (role, agent) =>
+  `${agent} as ${role} needs a git repository: it has no read-only mode, so tribunal runs it in a throwaway git copy. ` +
+  'Run tribunal inside a git repo, or pick claude or codex for this role.';
+
 function assertSafeTopicPaths(root, paths) {
   for (const path of [paths.topicDir, paths.briefPath, paths.planPath, paths.decisionsPath, paths.questionsPath,
     paths.statePath, paths.runsDir, paths.reviewPath(1)]) assertSafePath({ root, target: path, strictFrom: paths.topicDir });
@@ -91,6 +98,13 @@ export async function run({ root, topic, cfg, deps = {} }) {
   };
   assertSafeTopicPaths(root, ctx.paths);
   ctx.isRepo = deps.isRepo ?? Boolean(ctx.git.repoRoot(root));
+  if (!ctx.isRepo) {
+    // Fail before any agent runs, not after paying for a planner turn.
+    for (const role of ['planner', 'reviewer', 'arbiter']) {
+      const agent = cfg.roles[role]?.agent;
+      if (ADAPTERS[agent]?.needsSnapshot) throw new TribunalError(needsGitMessage(role, agent), EXIT.usage);
+    }
+  }
   ctx.state = loadState(ctx.paths);
   if (read(ctx.paths.briefPath).includes(BRIEF_PLACEHOLDER)) {
     throw new TribunalError(`Write the brief first: ${ctx.paths.briefPath}`, EXIT.usage);
@@ -171,7 +185,7 @@ async function callRole(ctx, role, step, buildPrompt, validate) {
       snap = ctx.git.createSnapshot(ctx.root, ctx.paths.topicDir);
       execRoot = snap.dir;
     } else if (adapter?.needsSnapshot) {
-      throw new TribunalError(`${agent} reviewer/arbiter requires a Git repository so its workspace can be isolated in a disposable snapshot.`);
+      throw new TribunalError(needsGitMessage(role, agent), EXIT.usage);
     }
     const execPaths = topicPaths(execRoot, ctx.cfg.plansDir, ctx.topic);
     const prompt = buildPrompt(execPaths, retryNote(errors), execRoot);
@@ -192,7 +206,7 @@ async function callRole(ctx, role, step, buildPrompt, validate) {
       step, role, agent, attempt, at: new Date().toISOString(), ok: res.ok, ms: res.durationMs,
       // What actually ran, as far as we can tell: the CLI's own report, else what we asked for, else nothing.
       model: res.modelReported || roleCfg.model || null,
-      modelSource: res.modelReported ? 'reported' : roleCfg.model ? 'requested' : 'not reported',
+      modelSource: res.modelReported ? MODEL_SOURCE.reported : roleCfg.model ? MODEL_SOURCE.requested : MODEL_SOURCE.none,
       usage: res.usage ?? null,
       error: res.error,
     });
@@ -529,11 +543,12 @@ export function answerQuestion({ root, cfg, topic, id, answer, git = defaultGit,
 export function agentUsageLines(s) {
   const lines = [];
   for (const role of ['planner', 'reviewer', 'arbiter']) {
-    const calls = s.history.filter((h) => h.role === role);
     const agent = s.roles?.[role];
+    const calls = s.history.filter((h) => h.role === role && h.agent === agent);
     if (!agent || (!calls.length && agent !== 'self')) continue;
     if (agent === 'self') { lines.push(`agent:   ${role.padEnd(8)} self (the calling agent)`); continue; }
-    const last = [...calls].reverse().find((h) => h.model) ?? calls.at(-1);
+    const last = [...calls].reverse().find((h) => h.modelSource === MODEL_SOURCE.reported)
+      ?? [...calls].reverse().find((h) => h.model) ?? calls.at(-1);
     const pinned = s.settings?.models?.[role];
     const model = last?.model
       ? `${last.model} (${last.modelSource})`
@@ -544,7 +559,8 @@ export function agentUsageLines(s) {
   const priced = s.history.filter((h) => Number.isFinite(h.usage?.costUsd));
   if (priced.length) {
     const total = priced.reduce((sum, h) => sum + h.usage.costUsd, 0);
-    lines.push(`cost:    $${total.toFixed(2)} reported by claude; other CLIs report no cost (subscription use is not priced)`);
+    const who = [...new Set(priced.map((h) => h.agent))].join(', ');
+    lines.push(`cost:    $${total.toFixed(2)} reported by ${who}; other CLIs report no cost (subscription use is not priced)`);
   }
   return lines;
 }

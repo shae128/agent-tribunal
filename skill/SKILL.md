@@ -47,8 +47,9 @@ plan in the brief.
 tribunal run <topic> --planner self --reviewer agy --arbiter codex
 ```
 
-Always pass the three roles you agreed (and `--max-rounds`, `--<role>-model` if set) on the first run; later
-runs of the same topic reuse them. A review or arbiter call can take many minutes. Run the command in the
+On the first run, pass the three roles you agreed (and `--max-rounds`, `--<role>-model` if set). Only if the
+user asked for their configured defaults, run `tribunal run <topic>` without role flags. Later runs of the same
+topic reuse the first run's roles and settings. A review or arbiter call can take many minutes. Run the command in the
 background (or with a long timeout) and wait for it to exit; do not kill it early. Then act on the exit code:
 
 | Exit | Meaning | What you do |

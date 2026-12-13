@@ -90,10 +90,10 @@ use the **Code** tab: the skill runs commands on your computer, so it needs a lo
 | **Codex** | type `$`, pick **agent-tribunal:tribunal**, then your request | *"Use tribunal to plan rate limiting"* |
 | **Antigravity** | `/tribunal plan rate limiting for the API` | *"Plan rate limiting with tribunal"* |
 
-The skill uses the configured planner, reviewer, arbiter, and model defaults without asking you to select
-them on every run. You can override any role or model in your request. The planner writes the plan, and the
-other agents review and arbitrate in separate sessions. When it finishes you get the plan, review findings,
-and the business questions only you can answer.
+The agent proposes a setup in one question (topic, itself as planner, another agent as reviewer, a third as
+arbiter) and skips the question if your request already names the roles. It writes the plan itself and runs
+the other agents as reviewer and arbiter in separate sessions. When it finishes you get the approved plan, what
+each review found, and the business questions only you can answer.
 
 **Things to ask:**
 

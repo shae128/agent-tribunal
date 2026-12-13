@@ -28,8 +28,10 @@ export function parseResult({ code, stdout, stderr }, { outFile }) {
 /** codex exec prints a header (model, reasoning effort) and a final "tokens used" count on stderr. */
 export function codexRunInfo(stderr) {
   const s = String(stderr ?? '');
-  const model = s.match(/^model:\s*(\S+)/m)?.[1];
-  const effort = s.match(/^reasoning effort:\s*(\S+)/m)?.[1];
+  // The banner sits between the first two "--------" lines; agent output later on could contain "model:" too.
+  const banner = s.split(/^-{4,}\s*$/m)[1] ?? '';
+  const model = banner.match(/^model:\s*(\S+)/m)?.[1];
+  const effort = banner.match(/^reasoning effort:\s*(\S+)/m)?.[1];
   const tokens = s.match(/^tokens used\s*\n\s*([\d,]+)/m)?.[1];
   const usage = {};
   if (effort) usage.reasoningEffort = effort;
