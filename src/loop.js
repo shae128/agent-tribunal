@@ -194,7 +194,13 @@ async function callRole(ctx, role, step, buildPrompt, validate) {
         if (changes.length) ctx.log(`warning: ${agent} changed files in its snapshot (discarded): ${changes.join(', ')}`);
       }
     }
-    ctx.state.history.push({ step, role, agent, attempt, at: new Date().toISOString(), ok: res.ok, ms: res.durationMs, error: res.error });
+    ctx.state.history.push({
+      step, role, agent, attempt, at: new Date().toISOString(), ok: res.ok, ms: res.durationMs,
+      model: res.modelReported || roleCfg.model || 'CLI default (actual model not reported)',
+      modelSource: res.modelReported ? 'reported by CLI' : roleCfg.model ? 'configured request' : 'CLI default; actual model not reported',
+      usage: res.usage ?? null,
+      error: res.error,
+    });
     if (!res.ok) {
       ctx.log(`${step}: ${agent} failed: ${res.error}`);
       errors = [`The previous attempt did not complete: ${res.error}`];
@@ -533,7 +539,16 @@ export function describe({ root, cfg, topic }) {
     `topic:   ${topic}  (${relative(root, p.topicDir)})`,
     `status:  ${s.status}   next: ${s.next}   plan revision: ${s.round}`,
     `roles:   ${s.roles ? Object.entries(s.roles).map(([r, a]) => `${r}=${a}`).join('  ') : '(set at first run)'}`,
+    `models:  ${Object.entries(cfg.roles).map(([r, v]) => `${r}=${v.model || 'CLI default (unconfirmed)'}`).join('  ')}`,
   ];
+  for (const h of s.history) {
+    if (h.model) lines.push(`call:    ${h.step} (${h.agent}) model=${h.model} [${h.modelSource || 'source unknown'}]`);
+  }
+  const priced = s.history.filter((h) => Number.isFinite(h.usage?.costUsd));
+  if (s.history.length) {
+    lines.push(`agent calls: ${s.history.length}; raw usage metadata is recorded per call in tribunal.json`);
+    if (priced.length) lines.push(`reported cost: $${priced.reduce((sum, h) => sum + h.usage.costUsd, 0).toFixed(4)} (only CLIs that report cost)`);
+  }
   for (const [n, r] of Object.entries(s.reviews)) {
     const c = r.counts;
     lines.push(`review ${n} (${r.agent}): ${r.verdict}; ${c.blocker} blocker, ${c.major} major, ${c.minor} minor, ${c.nit} nit`);

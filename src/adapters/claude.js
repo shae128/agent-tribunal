@@ -31,6 +31,7 @@ export function parseResult({ code, stdout, stderr }) {
   return {
     ok: true,
     text: String(data.result ?? ''),
+    modelReported: typeof data.model === 'string' ? data.model : undefined,
     usage: { costUsd: data.total_cost_usd, sessionId: data.session_id },
   };
 }

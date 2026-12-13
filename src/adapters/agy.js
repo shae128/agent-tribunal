@@ -52,6 +52,7 @@ export function parseResult({ code, stdout, stderr }) {
   return {
     ok: true,
     text,
+    modelReported: typeof data.model === 'string' ? data.model : typeof data.model_id === 'string' ? data.model_id : undefined,
     usage: { conversationId: data.conversation_id, denied, ...data.usage },
   };
 }

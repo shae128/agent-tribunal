@@ -58,13 +58,18 @@ export function loadConfig({ root, flags = {}, pinnedRoles, pinnedSettings, env 
   cfg = normaliseRoles(merge(cfg, normaliseRoles(readJson(join(root, '.tribunal.json')))));
   if (pinnedRoles) cfg = merge(cfg, { roles: pinnedRoles });
   if (pinnedSettings) {
-    const { maxRounds, confirmGo, timeoutMinutes, commit } = pinnedSettings;
+    const { maxRounds, confirmGo, timeoutMinutes, commit, models } = pinnedSettings;
     if (maxRounds != null) cfg.maxRounds = maxRounds;
     if (confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo };
     if (timeoutMinutes != null) cfg.timeoutMinutes = timeoutMinutes;
     if (commit != null) cfg.commit = commit;
+    if (models) for (const r of ROLES) if (models[r] !== undefined) cfg.roles[r].model = models[r];
   }
   for (const r of ROLES) if (flags[r]) cfg.roles[r] = { ...cfg.roles[r], agent: flags[r] };
+  for (const r of ROLES) {
+    const model = flags[`${r}Model`];
+    if (model !== undefined) cfg.roles[r] = { ...cfg.roles[r], model };
+  }
   if (flags.maxRounds != null) cfg.maxRounds = Number(flags.maxRounds);
   if (flags.confirmGo != null) cfg.arbiter = { ...cfg.arbiter, confirmGo: Boolean(flags.confirmGo) };
   if (flags.commit != null) cfg.commit = Boolean(flags.commit);
@@ -94,6 +99,8 @@ export function validateConfig(cfg, agentNames) {
       const unsafe = extraArgs.find((arg) => protectedFlags.has(arg.split('=')[0]));
       if (unsafe) errors.push(`${r}.extraArgs cannot override model selection, permissions, or tool access (${unsafe}).`);
     }
+    const model = cfg.roles[r]?.model;
+    if (model != null && (typeof model !== 'string' || !model.trim())) errors.push(`${r}.model must be a non-empty model name or null.`);
   }
   if (!(cfg.maxRounds >= 1)) errors.push('maxRounds must be at least 1.');
   return errors;
@@ -101,5 +108,11 @@ export function validateConfig(cfg, agentNames) {
 
 /** The run settings a topic keeps between invocations, so a resume without flags behaves the same. */
 export function settingsOf(cfg) {
-  return { maxRounds: cfg.maxRounds, confirmGo: Boolean(cfg.arbiter?.confirmGo), timeoutMinutes: cfg.timeoutMinutes, commit: cfg.commit };
+  return {
+    maxRounds: cfg.maxRounds,
+    confirmGo: Boolean(cfg.arbiter?.confirmGo),
+    timeoutMinutes: cfg.timeoutMinutes,
+    commit: cfg.commit,
+    models: Object.fromEntries(ROLES.map((r) => [r, cfg.roles[r]?.model ?? null])),
+  };
 }
